@@ -9,7 +9,16 @@ app = typer.Typer(
 )
 
 
-app.command()(analyze.analyze)
+@app.command()
+def version():
+    """
+    Show Dataset Doctor version.
+    """
+
+    typer.echo("Dataset Doctor v0.1.0")
+
+
+app.command(name="analyze")(analyze.analyze)
 
 
 def main():
