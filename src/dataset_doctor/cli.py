@@ -1,35 +1,15 @@
 import typer
-from rich.console import Console
+
+from dataset_doctor.commands import analyze
 
 
 app = typer.Typer(
     name="dataset-doctor",
-    help="A scientific dataset inspection and quality analysis tool."
+    help="Scientific dataset inspection and quality analysis tool."
 )
 
-console = Console()
 
-
-@app.command()
-def hello():
-    """
-    Test command to verify the CLI works.
-    """
-
-    console.print(
-        "Dataset Doctor is alive!"
-    )
-
-
-@app.command()
-def version():
-    """
-    Show Dataset Doctor version.
-    """
-
-    console.print(
-        "Dataset Doctor v0.1.0"
-    )
+app.command()(analyze.analyze)
 
 
 def main():
