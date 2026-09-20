@@ -21,9 +21,16 @@ def analyze(
         f"Location: {dataset.path}")
 
     console.print(
-        f"Files: {dataset.total_files}"
-    )
+    f"Files: {dataset.total_files}"
+)
 
     console.print(
         f"Size: {dataset.total_size} bytes"
     )
+
+    console.print("\nFiles detected:")
+
+    for file in dataset.files:
+        console.print(
+            f"- {file.path.name} ({file.extension})"
+        )

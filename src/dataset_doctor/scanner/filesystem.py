@@ -1,6 +1,8 @@
 from pathlib import Path
 
 from dataset_doctor.models.dataset import DatasetInfo
+from dataset_doctor.models.file import FileInfo
+
 
 def scan_dataset(
     path: Path
@@ -9,20 +11,23 @@ def scan_dataset(
     Scan a dataset directory.
     """
 
-    total_files = 0
-    total_size = 0
+    files = []
 
 
-    for file in path.rglob("*"): # Recursively scan the dataset directory.
+    for file in path.rglob("*"):
 
         if file.is_file():
 
-            total_files += 1 # Count the number of files.
-            total_size += file.stat().st_size # Count the total size of the files.
+            files.append(
+                FileInfo(
+                    path=file,
+                    extension=file.suffix.lower(),
+                    size=file.stat().st_size,
+                )
+            )
 
 
     return DatasetInfo(
         path=path,
-        total_files=total_files,
-        total_size=total_size,
+        files=files,
     )
