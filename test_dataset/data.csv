@@ -1,1 +1,4 @@
-name,value
+name,age,score
+mouse1,20,0.8
+mouse2,,0.7
+mouse3,25,0.9
