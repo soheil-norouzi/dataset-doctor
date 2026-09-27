@@ -1,14 +1,16 @@
 [project]
 name = "dataset-doctor"
 version = "0.1.0"
-description = "Add your description here"
+description = "Scientific dataset inspection and quality analysis CLI."
 readme = "README.md"
+keywords = ["dataset", "data-quality", "cli", "research", "machine-learning"]
 authors = [
     { name = "Soheil Norouzi", email = "nrzi.soheil@gmail.com" }
 ]
 requires-python = ">=3.12"
 dependencies = [
     "humanize>=4.16.0",
+    "numpy>=2.5.3",
     "pandas>=3.0.6",
     "pillow>=12.3.0",
     "rich>=15.0.0",
@@ -21,3 +23,24 @@ dataset-doctor = "dataset_doctor.cli:main"
 [build-system]
 requires = ["uv_build>=0.12.13,<0.13.0"]
 build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+    "ruff>=0.16.9",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+# E4/E7/E9 + F catch broken imports and undefined names - exactly the class of
+# bug that left a broken ``Console`` reference in the analyzer draft. I keeps
+# import blocks tidy without imposing a whole style on the project.
+select = ["E4", "E7", "E9", "F", "I"]
+

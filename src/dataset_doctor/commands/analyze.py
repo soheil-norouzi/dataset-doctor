@@ -1,65 +1,87 @@
-from pathlib import Path
-from rich.console import Console
-from rich.table import Table
-from rich.panel import Panel
-from rich import box
+"""
+The ``analyze`` command: scan a dataset, analyze every file, report.
 
+This layer only coordinates. It does not read files (scanner), compute
+statistics (analyzers) or format output (reports).
+"""
+
+from pathlib import Path
+from typing import Literal, Optional
+
+import typer
+from rich.console import Console
+
+from dataset_doctor.analyzers import analyze_file
+from dataset_doctor.reports.console import (
+    ScanResults,
+    print_analysis_report,
+    print_dataset_summary,
+    print_observations,
+)
+from dataset_doctor.reports.json import render_json_report
 from dataset_doctor.scanner.filesystem import scan_dataset
-from dataset_doctor.analyzers import get_analyzer, analyze_file
-from dataset_doctor.reports.console import print_analysis_report
 
 console = Console()
 
 
 def analyze(
-    path: Path,
-    sample_size: int = 1000,
-    output: str = None,
-    format: str = "console",
-):
+    path: Path = typer.Argument(..., help="Directory containing the dataset."),
+    sample_size: int = typer.Option(
+        1000,
+        "--sample-size",
+        help="Rows/values inspected per file (0 = analyze everything).",
+    ),
+    output_format: Literal["console", "json"] = typer.Option(
+        "console",
+        "--format",
+        help="Report format: human readable console output, or JSON.",
+    ),
+    output: Optional[Path] = typer.Option(
+        None,
+        "--output",
+        help="Write the report to this file instead of printing it.",
+    ),
+) -> None:
     """
-    Analyze a dataset directory with data quality reports.
+    Analyze a dataset directory and report on its data quality.
     """
-    dataset = scan_dataset(path)
+    try:
+        dataset = scan_dataset(path)
+    except OSError as error:
+        # Only a bad path is fatal. Unreadable files *inside* the dataset are
+        # reported as part of the report, so the scan keeps going.
+        console.print(f"[red]Error:[/red] {error}")
+        raise typer.Exit(code=1) from error
 
-    console.print(
-        Panel.fit(
-            f"[bold cyan]Dataset Doctor[/bold cyan] - Data Quality Analysis",
-            subtitle=f"[dim]{dataset.path}[/dim]",
-        )
-    )
+    # Analyzed once and then handed to whichever renderer was requested, so the
+    # console and the JSON report can never disagree about the numbers.
+    results: ScanResults = [
+        (file, analyze_file(file.path, sample_size=sample_size)) for file in dataset.files
+    ]
 
-    console.print(f"\n[bold]Dataset Summary[/bold]")
-    console.print(f"  Location: {dataset.path}")
-    console.print(f"  Files: {dataset.total_files}")
-    console.print(f"  Total Size: {dataset.total_size / (1024*1024):.2f} MB")
+    if output_format == "json":
+        _write_json(dataset, results, output)
+        return
 
-    # Analyze each file with appropriate analyzer
-    results = []
-    for file in dataset.files:
-        analyzer = get_analyzer(file.extension)
-        if analyzer:
-            # Only pass sample_size if the analyzer supports it
-            # Most analyzers accept it, but we handle it gracefully
-            try:
-                result = analyze_file(file.path, sample_size=sample_size)
-                results.append((file, result))
-            except TypeError:
-                # analyzer doesn't accept sample_size, try without it
-                try:
-                    result = analyze_file(file.path)
-                    results.append((file, result))
-                except Exception as e:
-                    console.print(f"    [red]Error analyzing {file.path.name}: {e}[/red]")
-                    results.append((file, None))
-        else:
-            console.print(f"  [yellow]No analyzer[/yellow] for {file.path.name}")
-
-    # Print detailed reports
+    print_dataset_summary(console, dataset, results)
     for file, result in results:
-        if result:
+        if result is not None:
             print_analysis_report(console, file, result)
+    print_observations(console, results)
 
-    # Export to requested format
-    if output:
-        console.print(f"\n[yellow]Export to {output} not yet implemented[/yellow]")
+
+def _write_json(dataset, results: ScanResults, output: Optional[Path]) -> None:
+    """Print the JSON report, or write it to a file when asked."""
+    report = render_json_report(dataset, results)
+
+    if output is None:
+        typer.echo(report)
+        return
+
+    try:
+        output.write_text(report + "\n", encoding="utf-8")
+    except OSError as error:
+        console.print(f"[red]Error:[/red] could not write {output}: {error}")
+        raise typer.Exit(code=1) from error
+
+    console.print(f"[green]Report written to[/green] {output}")

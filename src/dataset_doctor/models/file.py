@@ -9,5 +9,5 @@ class FileInfo:
     """
 
     path: Path
-    extension: str
-    size: int
+    extension: str  # lowercase and including the dot, "" when there is none
+    size: int  # size in bytes, exactly as the filesystem reports it

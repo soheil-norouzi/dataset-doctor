@@ -1,27 +1,29 @@
 import typer
 
-from dataset_doctor.commands import analyze
-
+from dataset_doctor import __version__
+from dataset_doctor.commands import analyze as analyze_command
 
 app = typer.Typer(
     name="dataset-doctor",
-    help="Scientific dataset inspection and quality analysis tool."
+    help="Scientific dataset inspection and quality analysis tool.",
+    no_args_is_help=True,
 )
 
 
 @app.command()
-def version():
+def version() -> None:
     """
-    Show Dataset Doctor version.
+    Show the Dataset Doctor version.
     """
-
-    typer.echo("Dataset Doctor v0.1.0")
-
-
-app.command(name="analyze")(analyze.analyze)
+    typer.echo(f"Dataset Doctor v{__version__}")
 
 
-def main():
+# ``analyze`` lives in its own module: the command layer is where orchestration
+# belongs, while ``cli.py`` stays an entry point that only wires things up.
+app.command(name="analyze")(analyze_command.analyze)
+
+
+def main() -> None:
     app()
 
 
