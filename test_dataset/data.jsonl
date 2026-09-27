@@ -1,0 +1,5 @@
+{"name": "Alice", "age": 30, "city": "New York", "salary": 50000}
+{"name": "Bob", "age": 25, "city": "Los Angeles", "salary": 60000}
+{"name": "Charlie", "age": null, "city": "Chicago", "salary": 55000}
+{"name": "Diana", "age": 35, "city": "New York", "salary": null}
+{"name": "Eve", "age": 28, "city": "Boston", "salary": 48000}
