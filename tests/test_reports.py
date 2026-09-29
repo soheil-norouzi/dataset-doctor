@@ -3,11 +3,13 @@ import json
 from rich.console import Console
 
 from dataset_doctor.analyzers import analyze_file
+from dataset_doctor.quality import evaluate
 from dataset_doctor.reports.console import (
     format_rows,
     print_analysis_report,
     print_dataset_summary,
-    print_observations,
+    print_quality_observations,
+    print_summary_footer,
 )
 from dataset_doctor.reports.json import build_report, render_json_report
 from dataset_doctor.scanner.filesystem import scan_dataset
@@ -18,10 +20,22 @@ def analyze_all(dataset):
     return [(file, analyze_file(file.path)) for file in dataset.files]
 
 
+def build(dataset):
+    """The JSON document for a dataset, quality findings included."""
+    results = analyze_all(dataset)
+    return build_report(dataset, results, evaluate(dataset, results))
+
+
+def render(dataset):
+    """The rendered JSON report for a dataset."""
+    results = analyze_all(dataset)
+    return render_json_report(dataset, results, evaluate(dataset, results))
+
+
 def test_json_report_describes_dataset_and_files(sample_dataset):
     dataset = scan_dataset(sample_dataset)
 
-    document = build_report(dataset, analyze_all(dataset))
+    document = build(dataset)
 
     assert document["tool"] == "dataset-doctor"
     assert document["report_version"] == 1
@@ -34,7 +48,7 @@ def test_json_report_describes_dataset_and_files(sample_dataset):
 def test_json_report_is_serializable_and_records_failures(sample_dataset):
     dataset = scan_dataset(sample_dataset)
 
-    document = json.loads(render_json_report(dataset, analyze_all(dataset)))
+    document = json.loads(render(dataset))
 
     (broken,) = [entry for entry in document["files"] if entry["name"] == "broken.png"]
     assert broken["analysis"]["ok"] is False
@@ -44,7 +58,7 @@ def test_json_report_is_serializable_and_records_failures(sample_dataset):
 def test_json_report_marks_unsupported_files_as_null(sample_dataset):
     dataset = scan_dataset(sample_dataset)
 
-    document = build_report(dataset, analyze_all(dataset))
+    document = build(dataset)
 
     (notes,) = [entry for entry in document["files"] if entry["name"] == "notes.txt"]
     assert notes["analysis"] is None
@@ -54,33 +68,92 @@ def test_json_report_marks_unsupported_files_as_null(sample_dataset):
 def test_json_report_keeps_analysis_details_plain(sample_dataset):
     dataset = scan_dataset(sample_dataset)
 
-    (row,) = [
-        entry
-        for entry in build_report(dataset, analyze_all(dataset))["files"]
-        if entry["name"] == "data.csv"
-    ]
+    (row,) = [entry for entry in build(dataset)["files"] if entry["name"] == "data.csv"]
 
     assert row["analysis"]["details"]["column_count"] == 2
     assert isinstance(row["analysis"]["details"]["missing_pct"], float)
 
 
-def test_console_report_renders_every_file(sample_dataset):
+def test_json_report_carries_the_quality_block(sample_dataset):
+    dataset = scan_dataset(sample_dataset)
+
+    quality = build(dataset)["quality"]
+
+    # 1 critical (broken image), 1 warning (8x4 image), 4 info (unsupported file
+    # plus the three documentation findings)
+    assert quality["counts"] == {"critical": 1, "warning": 1, "info": 4}
+    assert quality["highest_severity"] == "critical"
+    assert any("README" in finding["message"] for finding in quality["findings"])
+    assert any(finding["path"] is None for finding in quality["findings"])
+    assert any(finding["path"] is not None for finding in quality["findings"])
+
+
+def test_json_per_file_findings_are_a_subset_of_the_quality_list(sample_dataset):
+    dataset = scan_dataset(sample_dataset)
+
+    document = build(dataset)
+    listed = {finding["message"] for finding in document["quality"]["findings"]}
+
+    per_file = 0
+    for entry in document["files"]:
+        for finding in entry["findings"]:
+            assert finding["message"] in listed
+            assert finding["path"] == entry["path"]
+            per_file += 1
+
+    assert per_file == len(document["quality"]["findings"]) - sum(
+        1 for finding in document["quality"]["findings"] if finding["path"] is None
+    )
+
+
+def test_console_report_renders_files_and_findings(sample_dataset):
     console = Console(width=100, record=True)
     dataset = scan_dataset(sample_dataset)
     results = analyze_all(dataset)
+    quality = evaluate(dataset, results)
 
-    print_dataset_summary(console, dataset, results)
+    print_dataset_summary(console, dataset, results, quality)
     for file, result in results:
         if result is not None:
-            print_analysis_report(console, file, result)
-    print_observations(console, results)
+            print_analysis_report(console, file, result, quality.for_file(file.path))
+    print_summary_footer(console, results, quality)
 
     output = console.export_text()
     assert "Dataset Doctor" in output
     assert "Composition" in output
+    assert "Quality observations" in output
     assert "data.csv (CSV)" in output
     assert "records.jsonl (JSON)" in output
-    assert "Observations" in output
+    assert "1 file(s) failed" in output
+
+
+def test_console_prints_a_per_file_finding_next_to_its_file(mouse_csv):
+    console = Console(width=100, record=True)
+    dataset = scan_dataset(mouse_csv.parent)
+    results = analyze_all(dataset)
+    quality = evaluate(dataset, results)
+
+    (file, result) = results[0]
+    print_analysis_report(console, file, result, quality.for_file(file.path))
+
+    assert "warning column 'age' is 33.33% missing (1 of 3 cells)" in console.export_text()
+
+
+def test_console_quality_section_is_skipped_when_there_is_nothing_to_say(tmp_path):
+    documented = tmp_path / "documented"
+    documented.mkdir()
+    (documented / "data.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    (documented / "README.md").write_text("documented", encoding="utf-8")
+    (documented / "metadata.json").write_text('{"name": "tiny"}', encoding="utf-8")
+    (documented / "LICENSE").write_text("MIT", encoding="utf-8")
+    dataset = scan_dataset(documented)
+    quality = evaluate(dataset, analyze_all(dataset))
+
+    console = Console(width=100, record=True)
+    print_quality_observations(console, quality)
+
+    assert quality.dataset_findings == ()
+    assert console.export_text() == ""
 
 
 def test_format_rows_sorts_by_file_count(sample_dataset):
@@ -92,13 +165,20 @@ def test_format_rows_sorts_by_file_count(sample_dataset):
     assert {row[0] for row in rows} == {".csv", ".jsonl", ".png", ".txt"}
 
 
-def test_observations_section_is_skipped_when_there_is_nothing_to_say(tmp_path, mouse_csv):
-    clean = tmp_path / "clean"
-    clean.mkdir()
-    (clean / "data.csv").write_text(mouse_csv.read_text(encoding="utf-8"), encoding="utf-8")
-    dataset = scan_dataset(clean)
+def test_footer_always_reports_the_counts(tmp_path):
+    """A clean dataset still gets a footer: "0 critical" is worth stating."""
+    documented = tmp_path / "documented"
+    documented.mkdir()
+    (documented / "data.csv").write_text("a,b\n1,2\n2,3\n", encoding="utf-8")
+    (documented / "README.md").write_text("documented", encoding="utf-8")
+    (documented / "metadata.json").write_text('{"name": "tiny"}', encoding="utf-8")
+    (documented / "LICENSE").write_text("MIT", encoding="utf-8")
+    dataset = scan_dataset(documented)
+    results = analyze_all(dataset)
 
     console = Console(width=100, record=True)
-    print_observations(console, analyze_all(dataset))
+    print_summary_footer(console, results, evaluate(dataset, results))
 
-    assert console.export_text() == ""
+    output = console.export_text()
+    assert "0 file(s) failed" in output
+    assert "0 critical / 0 warning / 0 info observation(s)" in output

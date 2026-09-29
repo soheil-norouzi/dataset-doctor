@@ -1,8 +1,10 @@
 """
-Rich console rendering of the dataset summary and the per-file reports.
+Rich console rendering of the dataset summary, the quality observations and the
+per-file reports.
 
-This module only formats: it receives models and results, and never reads a
-file or computes a statistic itself.
+This module only formats: it receives models and results, and never reads a file
+or computes a statistic itself. Every finding is printed exactly as its check
+wrote it, so the console can never disagree with the JSON report.
 """
 
 from typing import Callable
@@ -12,24 +14,35 @@ from rich import box
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
+from rich.text import Text
 
-from dataset_doctor.models.analysis import AnalysisResult
+from dataset_doctor.models.analysis import AnalysisResult, ScanResults
 from dataset_doctor.models.dataset import DatasetInfo
 from dataset_doctor.models.file import FileInfo
+from dataset_doctor.models.quality import QualityFinding, QualityReport, Severity
 
 #: Label used for files that have no extension at all.
 NO_EXTENSION = "(none)"
 
-#: A pair of "what was scanned" and "what came out of it".
-ScanResults = list[tuple[FileInfo, AnalysisResult | None]]
+#: Colours per severity, so "critical" never looks like "info".
+SEVERITY_STYLE: dict[Severity, str] = {
+    Severity.CRITICAL: "bold red",
+    Severity.WARNING: "yellow",
+    Severity.INFO: "cyan",
+}
 
 #: file_type -> dedicated renderer, filled in at the end of the module so that
 #: the functions can be referenced after they are defined.
 _REPORT_PRINTERS: dict[str, Callable[[Console, dict], None]] = {}
 
 
-def print_dataset_summary(console: Console, dataset: DatasetInfo, results: ScanResults) -> None:
-    """Print the dataset panel: location, size, composition and coverage."""
+def print_dataset_summary(
+    console: Console,
+    dataset: DatasetInfo,
+    results: ScanResults,
+    quality: QualityReport,
+) -> None:
+    """Print the dataset panel: location, size, composition and observations."""
     analyzed = [result for _, result in results if result is not None]
     failed = [result for result in analyzed if not result.ok]
     unsupported = [file for file, result in results if result is None]
@@ -56,9 +69,16 @@ def print_dataset_summary(console: Console, dataset: DatasetInfo, results: ScanR
         summary.add_row("Failed", f"[red]{len(failed):,}[/red]")
     console.print(summary)
 
-    if not dataset.files:
-        return
+    if dataset.files:
+        _print_composition(console, dataset)
 
+    # Dataset level findings are printed even for an empty dataset: that is the
+    # case where the coverage finding matters most.
+    print_quality_observations(console, quality)
+
+
+def _print_composition(console: Console, dataset: DatasetInfo) -> None:
+    """Print the file type breakdown, most common extension first."""
     composition = Table(title="Composition", box=box.ROUNDED)
     composition.add_column("Extension", style="cyan")
     composition.add_column("Files", justify="right", style="green")
@@ -66,6 +86,32 @@ def print_dataset_summary(console: Console, dataset: DatasetInfo, results: ScanR
     for extension, count, size in format_rows(dataset):
         composition.add_row(extension, f"{count:,}", humanize.naturalsize(size, binary=True))
     console.print(composition)
+
+
+def print_quality_observations(console: Console, quality: QualityReport) -> None:
+    """
+    Print the dataset level findings.
+
+    Findings about one file are printed next to that file; the ones about the
+    dataset as a whole (documentation, image consistency, coverage) belong up
+    here, where a reader meets them before the per-file detail.
+    """
+    findings = quality.dataset_findings
+    if not findings:
+        return
+
+    table = Table(title="Quality observations", box=box.ROUNDED)
+    table.add_column("Severity")
+    table.add_column("Category", style="magenta")
+    table.add_column("Observation")
+    for finding in findings:
+        table.add_row(_severity_text(finding.severity), str(finding.category), finding.message)
+    console.print(table)
+
+
+def _severity_text(severity: Severity) -> Text:
+    """Severity as a coloured word, so the table still reads when piped."""
+    return Text(str(severity), style=SEVERITY_STYLE[severity])
 
 
 def format_rows(dataset: DatasetInfo) -> list[tuple[str, int, int]]:
@@ -77,8 +123,20 @@ def format_rows(dataset: DatasetInfo) -> list[tuple[str, int, int]]:
     return sorted(rows, key=lambda row: (-row[1], row[0]))
 
 
-def print_analysis_report(console: Console, file_info: FileInfo, result: AnalysisResult) -> None:
-    """Print the report of a single file, dispatching on the detected type."""
+def print_analysis_report(
+    console: Console,
+    file_info: FileInfo,
+    result: AnalysisResult,
+    findings: tuple[QualityFinding, ...] = (),
+) -> None:
+    """
+    Print the report of a single file, dispatching on the detected type.
+
+    ``findings`` are the quality observations about this file. They are printed
+    after the measurements they interpret, so both stay visible together. A file
+    that failed carries only the error line: the integrity finding would repeat
+    that same message.
+    """
     console.print()
     console.rule(f"[bold]{file_info.path.name}[/bold] ({result.file_type})", align="left")
 
@@ -89,8 +147,19 @@ def print_analysis_report(console: Console, file_info: FileInfo, result: Analysi
     printer = _REPORT_PRINTERS.get(result.file_type, print_generic_report)
     printer(console, result.details)
 
-    for warning in result.warnings:
-        console.print(f"  [yellow]warning[/yellow] {warning}")
+    # "note" is an analyzer telling the truth about its own parsing (sampling,
+    # skipped lines); "warning"/"critical" is a quality judgement on top.
+    for note in result.warnings:
+        console.print(f"  [dim]note[/dim] {note}")
+
+    _print_findings(console, findings)
+
+
+def _print_findings(console: Console, findings: tuple[QualityFinding, ...]) -> None:
+    """Print one indented, severity coloured line per finding."""
+    for finding in findings:
+        style = SEVERITY_STYLE[finding.severity]
+        console.print(f"  [{style}]{finding.severity}[/] {finding.message}")
 
 
 def print_generic_report(console: Console, details: dict) -> None:
@@ -309,33 +378,22 @@ def _counters(info: dict) -> list[tuple[str, int]]:
     return [(label, info[key]) for label, key in labels if isinstance(info.get(key), int)]
 
 
-def print_observations(console: Console, results: ScanResults) -> None:
+def print_summary_footer(console: Console, results: ScanResults, quality: QualityReport) -> None:
     """
-    Collect every failure and warning into one closing section.
+    Close the report with the counts a reader wants to take away.
 
-    Observations are statements about the data, not verdicts: Dataset Doctor
-    reports what it found, it does not decide whether a dataset is "good".
+    It always prints, even for a clean dataset: "0 critical" is a statement
+    worth making, and its absence would be ambiguous.
     """
-    failures = [(file, result) for file, result in results if result is not None and not result.ok]
-    flagged = [
-        (file, result)
-        for file, result in results
-        if result is not None and result.ok and result.warnings
-    ]
-    if not failures and not flagged:
-        return
+    failures = sum(1 for _, result in results if result is not None and not result.ok)
+    unsupported = sum(1 for _, result in results if result is None)
+    counts = quality.counts
 
     console.print()
-    console.rule("[bold]Observations[/bold]", align="left")
-    for file, result in failures:
-        console.print(f"[red]failed[/red]  {file.path.name}: {result.error}")
-    for file, result in flagged:
-        for warning in result.warnings:
-            console.print(f"[yellow]note[/yellow]  {file.path.name}: {warning}")
-
-    note_count = sum(len(result.warnings) for _, result in flagged)
     console.print(
-        f"\n[dim]{len(failures)} file(s) failed, {note_count} observation(s) raised[/dim]"
+        f"[dim]{failures:,} file(s) failed, {unsupported:,} unsupported, "
+        f"{counts['critical']:,} critical / {counts['warning']:,} warning / "
+        f"{counts['info']:,} info observation(s)[/dim]"
     )
 
 

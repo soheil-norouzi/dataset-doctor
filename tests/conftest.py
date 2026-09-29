@@ -4,9 +4,15 @@ Every fixture builds its data in ``tmp_path``: tests must not depend on the
 sample dataset that happens to sit in the repository.
 """
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 from PIL import Image
+
+from dataset_doctor.models.analysis import AnalysisResult
+from dataset_doctor.models.dataset import DatasetInfo
+from dataset_doctor.models.file import FileInfo
 
 #: The three-row CSV used in the project documentation.
 MOUSE_CSV = "name,age,score\nmouse1,20,0.8\nmouse2,,0.7\nmouse3,25,0.9\n"
@@ -24,6 +30,51 @@ MOUSE_JSONL = (
     )
     + "\n"
 )
+
+
+class ModelFactory:
+    """
+    Hand-written FileInfo/AnalysisResult pairs for the quality checks.
+
+    A check only reads models, so its tests do not need files on disk; building
+    the exact analysis a scenario needs keeps each test about one rule.
+    """
+
+    @staticmethod
+    def file(name, size=10):
+        path = Path(name)
+        return FileInfo(path=path, extension=path.suffix.lower(), size=size)
+
+    @staticmethod
+    def result(file_type="CSV", details=None, warnings=(), error=None):
+        return AnalysisResult(
+            file_type=file_type,
+            details=dict(details or {}),
+            warnings=list(warnings),
+            error=error,
+        )
+
+    def pair(self, name, file_type="CSV", details=None, size=10, error=None):
+        """A scanned file plus what an analyzer made of it."""
+        return (self.file(name, size=size), self.result(file_type, details, error=error))
+
+    def unsupported(self, name, size=10):
+        """A file no analyzer understands: the scanner pairs it with None."""
+        return (self.file(name, size=size), None)
+
+    def failed(self, name, file_type="Image", error="boom", size=10):
+        """A file whose analysis failed."""
+        return self.pair(name, file_type=file_type, error=error, size=size)
+
+    def dataset(self, *pairs, path="dataset"):
+        """The DatasetInfo holding the files from ``pairs``."""
+        return DatasetInfo(path=Path(path), files=[file for file, _ in pairs])
+
+
+@pytest.fixture
+def analysis():
+    """Factory for hand-written analyses (see ModelFactory)."""
+    return ModelFactory()
 
 
 @pytest.fixture

@@ -1,8 +1,9 @@
 """
-The ``analyze`` command: scan a dataset, analyze every file, report.
+The ``analyze`` command: scan a dataset, measure every file, report.
 
 This layer only coordinates. It does not read files (scanner), compute
-statistics (analyzers) or format output (reports).
+statistics (analyzers), decide what matters (quality checks) or format output
+(reports).
 """
 
 from pathlib import Path
@@ -12,16 +13,25 @@ import typer
 from rich.console import Console
 
 from dataset_doctor.analyzers import analyze_file
+from dataset_doctor.models.analysis import ScanResults
+from dataset_doctor.models.dataset import DatasetInfo
+from dataset_doctor.models.quality import QualityReport, Severity
+from dataset_doctor.quality import evaluate
 from dataset_doctor.reports.console import (
-    ScanResults,
     print_analysis_report,
     print_dataset_summary,
-    print_observations,
+    print_summary_footer,
 )
 from dataset_doctor.reports.json import render_json_report
 from dataset_doctor.scanner.filesystem import scan_dataset
 
 console = Console()
+
+#: ``--fail-on`` value -> the severity a report has to reach to change the exit code.
+FAIL_ON_SEVERITY: dict[str, Severity] = {
+    "warning": Severity.WARNING,
+    "critical": Severity.CRITICAL,
+}
 
 
 def analyze(
@@ -41,6 +51,11 @@ def analyze(
         "--output",
         help="Write the report to this file instead of printing it.",
     ),
+    fail_on: Literal["none", "warning", "critical"] = typer.Option(
+        "none",
+        "--fail-on",
+        help="Exit with status 1 when findings reach this severity (for CI).",
+    ),
 ) -> None:
     """
     Analyze a dataset directory and report on its data quality.
@@ -59,20 +74,30 @@ def analyze(
         (file, analyze_file(file.path, sample_size=sample_size)) for file in dataset.files
     ]
 
+    # The quality engine never raises: a failing check arrives as a finding, so
+    # one broken check cannot cost the user the rest of the report.
+    quality = evaluate(dataset, results)
+
     if output_format == "json":
-        _write_json(dataset, results, output)
-        return
+        _write_json(dataset, results, quality, output)
+    else:
+        print_dataset_summary(console, dataset, results, quality)
+        for file, result in results:
+            if result is not None:
+                print_analysis_report(console, file, result, quality.for_file(file.path))
+        print_summary_footer(console, results, quality)
 
-    print_dataset_summary(console, dataset, results)
-    for file, result in results:
-        if result is not None:
-            print_analysis_report(console, file, result)
-    print_observations(console, results)
+    _fail_if_requested(quality, fail_on)
 
 
-def _write_json(dataset, results: ScanResults, output: Optional[Path]) -> None:
+def _write_json(
+    dataset: DatasetInfo,
+    results: ScanResults,
+    quality: QualityReport,
+    output: Optional[Path],
+) -> None:
     """Print the JSON report, or write it to a file when asked."""
-    report = render_json_report(dataset, results)
+    report = render_json_report(dataset, results, quality)
 
     if output is None:
         typer.echo(report)
@@ -85,3 +110,15 @@ def _write_json(dataset, results: ScanResults, output: Optional[Path]) -> None:
         raise typer.Exit(code=1) from error
 
     console.print(f"[green]Report written to[/green] {output}")
+
+
+def _fail_if_requested(quality: QualityReport, fail_on: str) -> None:
+    """
+    Turn a severity threshold into an exit code for CI use.
+
+    Silent on purpose: the findings that caused it are already in the report, so
+    a build log shows the reason without a second message repeating the count.
+    """
+    severity = FAIL_ON_SEVERITY.get(fail_on)
+    if severity is not None and quality.meets(severity):
+        raise typer.Exit(code=1)

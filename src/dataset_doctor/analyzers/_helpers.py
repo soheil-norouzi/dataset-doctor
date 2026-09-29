@@ -15,12 +15,6 @@ import pandas as pd
 
 from dataset_doctor.models.analysis import AnalysisResult
 
-#: Percentage of missing cells in a table that is worth pointing out.
-MISSING_PCT_WARNING = 20.0
-
-#: Percentage of duplicated rows in a table that is worth pointing out.
-DUPLICATE_PCT_WARNING = 5.0
-
 #: How many distinct sample values are kept per column/field.
 SAMPLE_VALUES = 5
 
@@ -90,6 +84,8 @@ def series_stats(series: pd.Series) -> dict[str, Any]:
     missing = int(series.isna().sum())
     stats: dict[str, Any] = {
         "dtype": str(series.dtype),
+        # Present values, so a caller (or a quality finding) can say "x of y".
+        "values": int(series.notna().sum()),
         "missing": missing,
         "missing_pct": safe_pct(missing, length),
         "unique": unique_count(series),

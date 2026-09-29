@@ -85,10 +85,13 @@ def test_histograms_cover_every_channel(make_png):
     assert sum(details["histograms"]["R"]) == 4
 
 
-def test_tiny_image_is_flagged(make_png):
+def test_tiny_image_is_measured_but_not_judged(make_png):
+    """The size threshold lives in the quality layer, not in the analyzer."""
     result = analyze_image(make_png(np.zeros((4, 4, 3), dtype=np.uint8), name="tiny.png"))
 
-    assert any("unusually small" in warning for warning in result.warnings)
+    assert result.details["width"] == 4
+    assert result.details["height"] == 4
+    assert result.warnings == []
 
 
 def test_normal_image_has_no_warnings(make_png):

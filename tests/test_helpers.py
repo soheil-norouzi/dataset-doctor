@@ -81,6 +81,13 @@ def test_series_stats_reports_text_lengths():
     assert stats["max_length"] == 3
 
 
+def test_series_stats_counts_present_values_alongside_missing_ones():
+    stats = series_stats(pd.Series(["a", None, "c"]))
+
+    assert stats["values"] == 2
+    assert stats["missing"] == 1
+
+
 def test_series_stats_counts_boolean_columns_as_numbers():
     stats = series_stats(pd.Series([True, False, True]))
 

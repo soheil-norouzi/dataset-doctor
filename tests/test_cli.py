@@ -29,7 +29,7 @@ def test_analyze_reports_the_dataset_and_every_file(sample_dataset):
     assert "Dataset Doctor" in result.stdout
     assert "data.csv (CSV)" in result.stdout
     assert "Columns" in result.stdout
-    assert "Observations" in result.stdout
+    assert "Quality observations" in result.stdout
 
 
 def test_analyze_missing_path_exits_with_an_error(sample_dataset):
@@ -46,6 +46,8 @@ def test_analyze_can_print_json(sample_dataset):
 
     document = json.loads(result.stdout)
     assert document["dataset"]["files"] == 5
+    assert document["quality"]["highest_severity"] == "critical"
+    assert document["quality"]["counts"]["critical"] == 1
 
 
 def test_analyze_can_write_json_to_a_file(sample_dataset, tmp_path):
@@ -65,6 +67,40 @@ def test_analyze_can_write_json_to_a_file(sample_dataset, tmp_path):
 
 def test_analyze_rejects_an_unknown_format(sample_dataset):
     result = runner.invoke(app, ["analyze", str(sample_dataset), "--format", "xml"])
+
+    assert result.exit_code != 0
+
+
+def test_fail_on_critical_exits_non_zero(sample_dataset):
+    result = runner.invoke(app, ["analyze", str(sample_dataset), "--fail-on", "critical"])
+
+    assert result.exit_code == 1
+
+
+def test_fail_on_defaults_to_never_failing(sample_dataset):
+    """A dataset with findings still exits 0 unless the user asks for a gate."""
+    result = runner.invoke(app, ["analyze", str(sample_dataset)])
+
+    assert result.exit_code == 0
+
+
+def test_fail_on_ignores_findings_below_the_threshold(tmp_path):
+    """Info findings (missing documentation) must not fail a critical gate."""
+    dataset = tmp_path / "documented"
+    dataset.mkdir()
+    (dataset / "data.csv").write_text("a,b\n1,2\n2,3\n", encoding="utf-8")
+    (dataset / "README.md").write_text("documented", encoding="utf-8")
+    (dataset / "metadata.json").write_text('{"name": "tiny"}', encoding="utf-8")
+    (dataset / "LICENSE").write_text("MIT", encoding="utf-8")
+
+    result = runner.invoke(app, ["analyze", str(dataset), "--fail-on", "warning"])
+
+    assert result.exit_code == 0
+    assert "0 critical / 0 warning" in result.stdout
+
+
+def test_fail_on_rejects_an_unknown_severity(sample_dataset):
+    result = runner.invoke(app, ["analyze", str(sample_dataset), "--fail-on", "nope"])
 
     assert result.exit_code != 0
 

@@ -49,7 +49,8 @@ def test_text_columns_carry_lengths_and_sample_values(mouse_csv):
     assert name["sample_values"] == ["mouse1", "mouse2", "mouse3"]
 
 
-def test_duplicate_rows_are_counted_and_flagged(tmp_path):
+def test_duplicate_rows_are_counted(tmp_path):
+    """The count is a fact; deciding it matters is the quality layer's job."""
     path = tmp_path / "dupes.csv"
     path.write_text("a,b\n1,2\n1,2\n3,4\n", encoding="utf-8")
 
@@ -57,7 +58,6 @@ def test_duplicate_rows_are_counted_and_flagged(tmp_path):
 
     assert result.details["duplicate_rows"] == 1
     assert result.details["duplicate_pct"] == 33.33
-    assert any("duplicate rows" in warning for warning in result.warnings)
 
 
 def test_sample_size_truncates_and_says_so(tmp_path):
@@ -111,24 +111,35 @@ def test_header_only_file_is_reported_with_a_warning(tmp_path):
     assert any("no data rows" in warning for warning in result.warnings)
 
 
-def test_high_missing_rate_is_flagged(tmp_path):
+def test_high_missing_rate_is_measured(tmp_path):
     path = tmp_path / "missing.csv"
     path.write_text("a,b\n1,\n,\n,\n,\n,\n", encoding="utf-8")
 
     result = analyze_csv(path)
 
-    # 9 of the 10 cells are empty
+    # 9 of the 10 cells are empty, and the analyzer reports exactly that
     assert result.details["missing_pct"] == 90.0
-    assert any("missing" in warning for warning in result.warnings)
+    assert result.details["missing_values"] == 9
+    assert result.warnings == []
 
 
-def test_fully_empty_column_is_named(tmp_path):
+def test_fully_empty_column_is_visible_in_the_column_stats(tmp_path):
     path = tmp_path / "empty_column.csv"
     path.write_text("a,b\n1,\n2,\n", encoding="utf-8")
 
-    result = analyze_csv(path)
+    stats = analyze_csv(path).details["column_stats"]["b"]
 
-    assert any("without any value: b" in warning for warning in result.warnings)
+    assert stats["values"] == 0
+    assert stats["missing"] == 2
+    assert stats["missing_pct"] == 100.0
+
+
+def test_threshold_judgements_are_left_to_the_quality_layer(tmp_path):
+    """No analyzer warning may depend on a threshold; checks own those."""
+    path = tmp_path / "missing.csv"
+    path.write_text("a,b\n1,\n,\n,\n,\n,\n", encoding="utf-8")
+
+    assert analyze_csv(path).warnings == []
 
 
 def test_wide_tables_cap_the_column_details(tmp_path):

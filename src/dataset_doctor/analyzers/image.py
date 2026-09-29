@@ -13,9 +13,6 @@ from dataset_doctor.models.analysis import AnalysisResult
 
 FILE_TYPE = "Image"
 
-#: Images smaller than this in either dimension are worth flagging.
-SMALL_IMAGE_PIXELS = 16
-
 #: PIL modes that describe single channel (intensity) data.
 GRAYSCALE_MODES = {"1", "L", "LA", "I", "I;16", "I;16B", "I;16L", "F"}
 
@@ -58,8 +55,6 @@ def analyze_image(path: Path) -> AnalysisResult:
     alpha = _alpha(array)
 
     warnings: list[str] = []
-    if width < SMALL_IMAGE_PIXELS or height < SMALL_IMAGE_PIXELS:
-        warnings.append(f"unusually small image ({width}x{height} pixels)")
     if width == 0 or height == 0:
         warnings.append("image contains no pixels")
     if alpha is not None and alpha["max"] == 0:

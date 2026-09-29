@@ -10,7 +10,6 @@ import pandas as pd
 
 from dataset_doctor.analyzers._helpers import (
     MAX_REPORTED_COLUMNS,
-    MISSING_PCT_WARNING,
     error_result,
     safe_pct,
     series_stats,
@@ -86,16 +85,6 @@ def analyze_json(path: Path, sample_size: int = 1000) -> AnalysisResult:
     missing_values = int(dataframe.isna().sum().sum())
     missing_pct = safe_pct(missing_values, len(records) * len(field_names))
     nested_fields = [field for field in field_names if "." in field]
-
-    if missing_pct >= MISSING_PCT_WARNING:
-        warnings.append(f"{missing_pct}% of all fields are missing")
-    empty_fields = [
-        str(field)
-        for field in dataframe.columns
-        if len(dataframe) > 0 and dataframe[field].isna().all()
-    ]
-    if empty_fields:
-        warnings.append("field(s) without any value: " + ", ".join(empty_fields))
 
     field_stats = {str(field): series_stats(dataframe[field]) for field in dataframe.columns}
     if len(field_names) > MAX_REPORTED_COLUMNS:

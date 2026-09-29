@@ -1,6 +1,8 @@
 from dataclasses import dataclass, field
 from typing import Any
 
+from dataset_doctor.models.file import FileInfo
+
 
 @dataclass
 class AnalysisResult:
@@ -11,10 +13,13 @@ class AnalysisResult:
     result with ``error`` set, so a single unreadable file cannot abort a whole
     dataset scan.
 
-    ``details`` holds analyzer specific metrics (rows, shape, channels, ...).
-    ``warnings`` holds human readable observations about the file that are
-    worth surfacing in reports. Both must contain only plain Python values so
-    that a result can be serialized (see :meth:`to_dict`).
+    ``details`` holds analyzer specific metrics (rows, shape, channels, ...) and
+    ``warnings`` holds structural notes about the file (sampling, skipped lines,
+    special values). Both must contain only plain Python values so that a result
+    can be serialized (see :meth:`to_dict`).
+
+    Deciding that those numbers *matter* - that 30% missing cells is worth
+    flagging - is the job of the quality layer, not of an analyzer.
     """
 
     file_type: str
@@ -36,3 +41,8 @@ class AnalysisResult:
             "warnings": list(self.warnings),
             "details": self.details,
         }
+
+
+#: A scanned file paired with what the analyzers made of it. ``None`` in the
+#: second slot means no analyzer understands that file type.
+ScanResults = list[tuple[FileInfo, AnalysisResult | None]]

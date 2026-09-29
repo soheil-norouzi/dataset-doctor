@@ -7,9 +7,7 @@ from pathlib import Path
 import pandas as pd
 
 from dataset_doctor.analyzers._helpers import (
-    DUPLICATE_PCT_WARNING,
     MAX_REPORTED_COLUMNS,
-    MISSING_PCT_WARNING,
     error_result,
     row_limit,
     safe_pct,
@@ -76,18 +74,8 @@ def analyze_csv(path: Path, sample_size: int = 1000) -> AnalysisResult:
         warnings.append(f"only the first {rows:,} rows were analyzed (file is longer)")
     if rows == 0:
         warnings.append("file contains a header but no data rows")
-    if missing_pct >= MISSING_PCT_WARNING:
-        warnings.append(f"{missing_pct}% of all cells are missing")
-    if duplicate_pct >= DUPLICATE_PCT_WARNING:
-        warnings.append(f"{duplicate_rows:,} duplicate rows ({duplicate_pct}%)")
     if column_count == 1:
         warnings.append("only one column detected - is the separator correct?")
-    empty_columns = [
-        str(column) for column in dataframe.columns if rows > 0 and dataframe[column].isna().all()
-    ]
-    if empty_columns:
-        warnings.append("column(s) without any value: " + ", ".join(empty_columns))
-
     column_names = [str(column) for column in dataframe.columns]
     column_stats = {str(column): series_stats(dataframe[column]) for column in dataframe.columns}
     if len(column_names) > MAX_REPORTED_COLUMNS:

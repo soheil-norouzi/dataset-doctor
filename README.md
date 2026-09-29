@@ -49,6 +49,7 @@ Options for `analyze`:
 | `--sample-size N` | Inspect at most `N` rows/values per file (default `1000`, `0` = everything) |
 | `--format console\|json` | Report format: human readable output, or machine readable JSON |
 | `--output PATH` | Write the report to a file instead of printing it |
+| `--fail-on none\|warning\|critical` | Exit with status `1` when findings reach that severity (for CI) |
 
 ### Example
 
@@ -76,8 +77,17 @@ uv run dataset-doctor analyze test_dataset
 │ .json     │     1 │  25 Bytes │
 │ .jsonl    │     1 │ 329 Bytes │
 ╰───────────┴───────┴───────────╯
+                                 Quality observations
+╭──────────┬──────────┬────────────────────────────────────────────────────────────╮
+│ Severity │ Category │ Observation                                                │
+├──────────┼──────────┼────────────────────────────────────────────────────────────┤
+│ info     │ metadata │ no LICENSE file found, so the terms for reusing this       │
+│          │          │ dataset are unclear                                        │
+│ info     │ metadata │ no README file found, so the dataset carries no written    │
+│          │          │ description                                                │
+╰──────────┴──────────┴────────────────────────────────────────────────────────────╯
 
-data.csv (CSV) ─────────────────────────────────────────────
+data.csv (CSV) ─────────────────────────────────────────────────────────────────────
             Summary
 ╭────────────────┬────────────╮
 │ Metric         │ Value      │
@@ -96,11 +106,11 @@ data.csv (CSV) ─────────────────────�
 │ age    │ float64 │ 1 (33.33%) │ 2      │ 20 .. 25   │ -                      │
 │ score  │ float64 │ 0 (0.0%)   │ 3      │ 0.7 .. 0.9 │ -                      │
 ╰────────┴─────────┴────────────┴────────┴────────────┴────────────────────────╯
+  warning column 'age' is 33.33% missing (1 of 3 cells)
 
-Observations ───────────────────────────────────────────────
-failed  image.png: UnidentifiedImageError: cannot identify image file '...
+… one section per file …
 
-1 file(s) failed, 0 observation(s) raised
+1 file(s) failed, 0 unsupported, 1 critical / 3 warning / 2 info observation(s)
 ```
 
 ### Machine readable output
@@ -136,6 +146,63 @@ Anything else is listed as *unsupported* rather than guessed at.
   missing"). It does not claim a dataset is *good*, because that depends on the research question.
 - **Statistics are dtype-correct.** A 16-bit intensity image is described with its real 0-65535
   range instead of being clipped to 8-bit, and NaN values never silently poison a mean.
+- **Measurement and judgement are separate.** Analyzers report facts, checks apply thresholds. A fact
+  is never suppressed by a threshold, and a threshold is never hidden inside a parser.
+
+---
+
+## Quality observations
+
+Analysis answers *what is in the dataset*; the quality engine answers *which of those measurements
+deserve attention*. It is a separate layer on purpose: the same measurement can be expected in one
+field and alarming in another, so thresholds live outside the analyzers and can be changed without
+touching a parser. Every finding carries the numbers behind it.
+
+| Check | Looks at | Example observation |
+| --- | --- | --- |
+| `coverage` | the dataset as a whole | "only 3 of 5,000 files (0.06%) could be analyzed, so this report covers part of the dataset" |
+| `file_integrity` | every file | "file is empty (0 bytes)", "could not be analyzed: UnidentifiedImageError: …", "12 file(s) with extension .zip are not supported yet" |
+| `missing_values` | CSV columns, JSON fields, NumPy arrays | "column 'age' is 18.0% missing (45 of 250 cells)" |
+| `duplicates` | rows of a tabular file | "230 duplicate rows (12.5% of the analyzed rows)" |
+| `image_consistency` | image geometry, per file and across files | "image dimensions are inconsistent: 9 of 10 images are 224x224, 1 uses another size" |
+| `metadata` | documentation and metadata files | "no README file found, so the dataset carries no written description" |
+
+Every observation has three parts: a **severity** (`info` = context, `warning` = look before you use
+it, `critical` = probably unusable as it stands), a **category** (the theme, so future profiles can
+filter), and **evidence** - the numbers behind the sentence, included in the JSON report so a claim
+can be checked instead of trusted.
+
+### What Dataset Doctor will not do
+
+- **No quality score.** There is no "87/100" here. What makes a dataset good depends on the research
+  question, which the tool cannot see.
+- **No automatic fixes.** Nothing is dropped, imputed or rewritten: this is a report, not a pipeline.
+- **No guessing.** Every sentence is generated from a number an analyzer measured.
+
+### Thresholds
+
+Thresholds live in one place - `QualityThresholds` in `dataset_doctor/quality/config.py` - and every
+finding records the threshold that triggered it in its evidence.
+
+| Threshold | Default | Meaning |
+| --- | --- | --- |
+| `missing_pct_warning` / `missing_pct_critical` | `10.0` / `50.0` | share of a column, field or array that is empty |
+| `max_missing_columns` | `5` | columns named individually before the rest are summarised |
+| `duplicate_pct_warning` / `duplicate_pct_critical` | `5.0` / `20.0` | share of duplicated rows |
+| `min_image_pixels` | `16` | images smaller than this look like icons rather than data |
+| `image_dominant_share` | `0.9` | share that has to agree before one size is called dominant |
+| `documentation_min_files` | `10` | below this, missing documentation is `info` rather than a warning |
+| `min_analyzable_share` / `coverage_min_files` | `0.5` / `10` | when low coverage is worth reporting at all |
+| `max_named_files` | `10` | files named individually in a finding before the rest are counted |
+
+Findings are bounded by design: five thousand empty files produce eleven lines, not five thousand.
+
+### Using it as a CI gate
+
+```bash
+uv run dataset-doctor analyze dataset/ --fail-on critical    # exit 1 when something is critical
+uv run dataset-doctor analyze dataset/ --format json | jq '.quality.counts'
+```
 
 ---
 
@@ -150,7 +217,9 @@ Scanner (scanner/)           filesystem discovery -> FileInfo / DatasetInfo
   |
 Analyzers (analyzers/)       one module per format, selected by file extension
   |
-Models (models/)             FileInfo, DatasetInfo, AnalysisResult
+Quality (quality/)           checks turn measurements into findings
+  |
+Models (models/)             FileInfo, DatasetInfo, AnalysisResult, QualityFinding
   |
 Reports (reports/)           console (Rich) and JSON rendering
 ```
@@ -158,16 +227,21 @@ Reports (reports/)           console (Rich) and JSON rendering
 Rules that keep it maintainable:
 
 1. Every layer only talks to the layer below it.
-2. Analyzers return an `AnalysisResult` - they never print and never raise for bad input.
-3. Reports only format; they compute nothing.
-4. Adding a format means adding one analyzer module and one registry entry.
+2. Analyzers measure, checks judge: an analyzer never applies a threshold, a check never opens a file.
+3. Analyzers return an `AnalysisResult` - they never print and never raise for bad input.
+4. A check that raises becomes a `critical` finding naming itself, so a bug cannot hide findings.
+5. Reports only format; they compute nothing.
+6. Adding a format is one analyzer module plus one registry entry; adding a check is one module plus
+   one line in `quality/checks/__init__.py`.
 
 ```text
 src/dataset_doctor/
 ├── cli.py
 ├── commands/analyze.py
 ├── analyzers/       __init__.py (registry + dispatcher), csv.py, json.py, image.py, numpy.py
-├── models/          file.py, dataset.py, analysis.py
+├── quality/         engine.py, base.py, config.py,
+│                    checks/{coverage,files,missing_values,duplicates,consistency,metadata}.py
+├── models/          file.py, dataset.py, analysis.py, quality.py
 ├── scanner/filesystem.py
 └── reports/         console.py, json.py
 ```
@@ -193,14 +267,20 @@ image (`image.png`), so that error handling is visible end to end.
 
 ## Status and limitations
 
-Working today: scanning, four analyzers, console reporting, JSON export, linted and tested code.
+Working today: scanning, four analyzers, six quality checks, console reporting, JSON export with
+quality findings, a CI gate (`--fail-on`), and a linted, tested code base.
 
 Not implemented yet:
 
 - More formats (Parquet, HDF5, NIfTI, EDF) - each one is a small addition thanks to the registry.
-- Cross-file checks (resolution consistency, duplicate images, class balance, train/test leakage).
+- Duplicate *files* by content. Finding them needs a byte-level pass over the dataset, and a cheap
+  hash (size + first kilobyte) would produce false "duplicate" claims - which this tool refuses to
+  make. It needs a streaming pass with a size budget, not a shortcut.
+- Class balance and label checks: they need to know which column or folder holds the labels.
+- Documentation generation (README, dataset card) from the measurements that already exist.
 - HTML and PDF reports.
-- Domain profiles (`--type neuroscience`) so that checks can adapt to a field.
+- Domain profiles (`--profile neuroscience`) so that checks can adapt to a field.
+- Thresholds on the command line or in a config file; today they are one Python object.
 - Continuous integration and a published package on PyPI.
 
 ---
@@ -209,8 +289,9 @@ Not implemented yet:
 
 | Milestone | Focus |
 | --- | --- |
-| 5 | Dataset quality engine: cross-file checks, corrupt-file inventory, class balance, metadata validation |
-| 6 | Reporting: HTML report, export formats, charts |
+| 4 | Analyzers, JSON report, tests, linting - done |
+| 5 | Dataset quality engine: integrity, missing values, duplicates, image consistency, metadata, coverage - done |
+| 6 | Reporting: HTML report and charts; more formats (Parquet, HDF5, NIfTI); thresholds in config |
 | 7+ | An optional explanation layer on top of the measured facts, plus dataset documentation generation |
 
 The engine stays deterministic and local-first on purpose: any future language-model layer will only
