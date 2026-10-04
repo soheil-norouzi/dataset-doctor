@@ -7,10 +7,10 @@ from dataset_doctor.analyzers import analyze_file
 from dataset_doctor.quality import evaluate
 from dataset_doctor.reports.builder import build_report
 from dataset_doctor.reports.console import (
-    format_rows,
-    print_analysis_report,
     print_dataset_summary,
-    print_quality_observations,
+    print_file_report,
+    print_important_findings,
+    print_report,
     print_summary_footer,
 )
 from dataset_doctor.reports.json import build_document, render_json_report
@@ -36,6 +36,17 @@ def build(dataset):
 def render(dataset):
     """The rendered JSON report for a dataset."""
     return render_json_report(report_for(dataset))
+
+
+def _documented_dataset(tmp_path):
+    """A tiny dataset carrying everything the documentation check looks for."""
+    documented = tmp_path / "documented"
+    documented.mkdir(exist_ok=True)
+    (documented / "data.csv").write_text("a,b\n1,2\n2,3\n", encoding="utf-8")
+    (documented / "README.md").write_text("documented", encoding="utf-8")
+    (documented / "metadata.json").write_text('{"name": "tiny"}', encoding="utf-8")
+    (documented / "LICENSE").write_text("MIT", encoding="utf-8")
+    return scan_dataset(documented)
 
 
 def test_json_report_describes_dataset_and_files(sample_dataset):
@@ -112,82 +123,104 @@ def test_json_per_file_findings_are_a_subset_of_the_quality_list(sample_dataset)
     )
 
 
-def test_console_report_renders_files_and_findings(sample_dataset):
+def test_console_report_renders_the_whole_audit(sample_dataset):
     console = Console(width=100, record=True)
-    dataset = scan_dataset(sample_dataset)
-    results = analyze_all(dataset)
-    quality = evaluate(dataset, results)
 
-    print_dataset_summary(console, dataset, results, quality)
-    for file, result in results:
-        if result is not None:
-            print_analysis_report(console, file, result, quality.for_file(file.path))
-    print_summary_footer(console, results, quality)
+    print_report(console, report_for(scan_dataset(sample_dataset)))
 
     output = console.export_text()
     assert "Dataset Doctor" in output
+    assert "Quality status" in output
     assert "Composition" in output
-    assert "Quality observations" in output
+    assert "Important findings" in output
+    assert "Recommendations" in output
     assert "data.csv (CSV)" in output
     assert "records.jsonl (JSON)" in output
     assert "1 file(s) failed" in output
 
 
-def test_console_prints_a_per_file_finding_next_to_its_file(mouse_csv):
+def test_console_names_the_dataset_and_when_it_was_produced(sample_dataset):
+    dataset = scan_dataset(sample_dataset)
     console = Console(width=100, record=True)
-    dataset = scan_dataset(mouse_csv.parent)
-    results = analyze_all(dataset)
-    quality = evaluate(dataset, results)
 
-    (file, result) = results[0]
-    print_analysis_report(console, file, result, quality.for_file(file.path))
+    print_report(console, report_for(dataset))
+
+    output = console.export_text()
+    assert dataset.path.name in output
+    assert "generated" in output
+    assert "report version" in output
+
+
+def test_console_composition_shows_every_file_type(sample_dataset):
+    console = Console(width=100, record=True)
+
+    print_dataset_summary(console, report_for(scan_dataset(sample_dataset)))
+
+    output = console.export_text()
+    # Rich frames tables with box drawing, so a row begins with a bar, not the value.
+    rows = [line.replace("│", " ").strip() for line in output.splitlines()]
+    for extension in (".csv", ".jsonl", ".png", ".txt"):
+        assert any(row.startswith(extension) for row in rows)
+
+
+def test_console_prints_a_per_file_finding_next_to_its_file(mouse_csv):
+    dataset = scan_dataset(mouse_csv.parent)
+    report = report_for(dataset)
+    console = Console(width=100, record=True)
+
+    (entry,) = report.files
+    print_file_report(console, entry)
 
     assert "warning column 'age' is 33.33% missing (1 of 3 cells)" in console.export_text()
 
 
-def test_console_quality_section_is_skipped_when_there_is_nothing_to_say(tmp_path):
-    documented = tmp_path / "documented"
-    documented.mkdir()
-    (documented / "data.csv").write_text("a,b\n1,2\n", encoding="utf-8")
-    (documented / "README.md").write_text("documented", encoding="utf-8")
-    (documented / "metadata.json").write_text('{"name": "tiny"}', encoding="utf-8")
-    (documented / "LICENSE").write_text("MIT", encoding="utf-8")
-    dataset = scan_dataset(documented)
-    quality = evaluate(dataset, analyze_all(dataset))
+def test_console_marks_files_no_analyzer_understands(sample_dataset):
+    report = report_for(scan_dataset(sample_dataset))
+    console = Console(width=100, record=True)
+
+    (notes,) = [entry for entry in report.files if entry.name == "notes.txt"]
+    print_file_report(console, notes)
+
+    assert "no analyzer for this file type" in console.export_text()
+
+
+def test_console_finding_section_is_skipped_when_there_is_nothing_to_say(tmp_path):
+    documented = _documented_dataset(tmp_path)
+    report = report_for(documented)
 
     console = Console(width=100, record=True)
-    print_quality_observations(console, quality)
+    print_important_findings(console, report)
 
-    assert quality.dataset_findings == ()
+    assert report.dataset_findings == ()
     assert console.export_text() == ""
 
 
-def test_format_rows_sorts_by_file_count(sample_dataset):
-    dataset = scan_dataset(sample_dataset)
-
-    rows = format_rows(dataset)
-
-    assert rows[0][1] == max(count for _, count, _ in rows)
-    assert {row[0] for row in rows} == {".csv", ".jsonl", ".png", ".txt"}
-
-
-def test_footer_always_reports_the_counts(tmp_path):
+def test_console_footer_always_reports_the_counts(tmp_path):
     """A clean dataset still gets a footer: "0 critical" is worth stating."""
-    documented = tmp_path / "documented"
-    documented.mkdir()
-    (documented / "data.csv").write_text("a,b\n1,2\n2,3\n", encoding="utf-8")
-    (documented / "README.md").write_text("documented", encoding="utf-8")
-    (documented / "metadata.json").write_text('{"name": "tiny"}', encoding="utf-8")
-    (documented / "LICENSE").write_text("MIT", encoding="utf-8")
-    dataset = scan_dataset(documented)
-    results = analyze_all(dataset)
-
     console = Console(width=100, record=True)
-    print_summary_footer(console, results, evaluate(dataset, results))
+    print_summary_footer(console, report_for(_documented_dataset(tmp_path)))
 
     output = console.export_text()
     assert "0 file(s) failed" in output
     assert "0 critical / 0 warning / 0 info observation(s)" in output
+
+
+def test_console_and_json_report_the_same_findings(sample_dataset):
+    """Two formats, one truth - the parity rule the reporting layer rests on."""
+    report = report_for(scan_dataset(sample_dataset))
+
+    # A wide console so no cell has to be folded across lines: then every finding
+    # must appear verbatim, exactly as the JSON document states it.
+    console = Console(width=200, record=True)
+    print_report(console, report)
+    # Rich frames tables with bars; the bars are layout, so they are removed
+    # before comparing against the document.
+    printed = " ".join(console.export_text().replace("│", " ").split())
+
+    findings = build_document(report)["quality"]["findings"]
+    assert findings
+    for finding in findings:
+        assert " ".join(finding["message"].split()) in printed
 
 
 def test_json_report_records_when_it_was_generated(sample_dataset):

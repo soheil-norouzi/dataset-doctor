@@ -29,7 +29,8 @@ def test_analyze_reports_the_dataset_and_every_file(sample_dataset):
     assert "Dataset Doctor" in result.stdout
     assert "data.csv (CSV)" in result.stdout
     assert "Columns" in result.stdout
-    assert "Quality observations" in result.stdout
+    assert "Quality status" in result.stdout
+    assert "Important findings" in result.stdout
 
 
 def test_analyze_missing_path_exits_with_an_error(sample_dataset):

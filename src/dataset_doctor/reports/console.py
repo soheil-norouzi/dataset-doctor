@@ -1,12 +1,17 @@
 """
-Rich console rendering of the dataset summary, the quality observations and the
-per-file reports.
+Rich console rendering of a dataset audit report.
 
-This module only formats: it receives models and results, and never reads a file
-or computes a statistic itself. Every finding is printed exactly as its check
-wrote it, so the console can never disagree with the JSON report.
+The console is the reference implementation of the reporting layer: it is the
+format a developer meets first, so the structure defined here - header, summary,
+quality status, findings, per file detail, recommendations - is the structure the
+HTML page and the PDF follow.
+
+It only formats. Every number and every sentence comes from the report model, so
+this output cannot disagree with the JSON document, the HTML page or the PDF of
+the same run.
 """
 
+from datetime import datetime
 from typing import Callable
 
 import humanize
@@ -16,13 +21,8 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from dataset_doctor.models.analysis import AnalysisResult, ScanResults
-from dataset_doctor.models.dataset import DatasetInfo
-from dataset_doctor.models.file import FileInfo
-from dataset_doctor.models.quality import QualityFinding, QualityReport, Severity
-
-#: Label used for files that have no extension at all.
-NO_EXTENSION = "(none)"
+from dataset_doctor.models.quality import QualityFinding, Severity
+from dataset_doctor.reports.model import DatasetReport, FileReport, Recommendation
 
 #: Colours per severity, so "critical" never looks like "info".
 SEVERITY_STYLE: dict[Severity, str] = {
@@ -31,137 +31,139 @@ SEVERITY_STYLE: dict[Severity, str] = {
     Severity.INFO: "cyan",
 }
 
+#: Findings named one by one before the rest are counted in a single line.
+MAX_LISTED_FINDINGS = 20
+
 #: file_type -> dedicated renderer, filled in at the end of the module so that
 #: the functions can be referenced after they are defined.
 _REPORT_PRINTERS: dict[str, Callable[[Console, dict], None]] = {}
 
 
-def print_dataset_summary(
-    console: Console,
-    dataset: DatasetInfo,
-    results: ScanResults,
-    quality: QualityReport,
-) -> None:
-    """Print the dataset panel: location, size, composition and observations."""
-    analyzed = [result for _, result in results if result is not None]
-    failed = [result for result in analyzed if not result.ok]
-    unsupported = [file for file, result in results if result is None]
+def print_report(console: Console, report: DatasetReport) -> None:
+    """
+    Print the audit report in the order a reader works through it.
 
+    What this is and how big it is, then whether anything needs attention at
+    all, then the observations that explain it, then the measurements behind
+    them, and finally the rule based next steps.
+    """
+    print_header(console, report)
+    print_dataset_summary(console, report)
+    print_quality_status(console, report)
+    print_important_findings(console, report)
+
+    for entry in report.files:
+        print_file_report(console, entry)
+
+    print_recommendations(console, report)
+    print_summary_footer(console, report)
+
+
+def print_header(console: Console, report: DatasetReport) -> None:
+    """Name the tool, the dataset, and the moment the report was produced."""
     console.print(
         Panel.fit(
-            "[bold cyan]Dataset Doctor[/bold cyan] - data quality analysis",
-            subtitle=f"[dim]{dataset.path}[/dim]",
+            "[bold cyan]Dataset Doctor[/bold cyan] - scientific dataset audit",
+            subtitle=f"[dim]{report.name}[/dim]",
         )
     )
-
-    summary = Table(box=box.ROUNDED, show_header=False)
-    summary.add_column("Metric", style="cyan")
-    summary.add_column("Value", style="green")
-    summary.add_row("Location", str(dataset.path))
-    summary.add_row("Files", f"{dataset.total_files:,}")
-    summary.add_row("Total size", humanize.naturalsize(dataset.total_size, binary=True))
-    summary.add_row(
-        "Analyzed", f"{len(analyzed) - len(failed):,} of {dataset.total_files:,} file(s)"
+    console.print(
+        f"[dim]generated {_timestamp(report.generated_at)}"
+        f" - dataset-doctor v{report.tool_version}"
+        f" - report version {report.report_version}[/dim]"
     )
-    if unsupported:
-        summary.add_row("Unsupported", f"[yellow]{len(unsupported):,}[/yellow]")
-    if failed:
-        summary.add_row("Failed", f"[red]{len(failed):,}[/red]")
-    console.print(summary)
-
-    if dataset.files:
-        _print_composition(console, dataset)
-
-    # Dataset level findings are printed even for an empty dataset: that is the
-    # case where the coverage finding matters most.
-    print_quality_observations(console, quality)
 
 
-def _print_composition(console: Console, dataset: DatasetInfo) -> None:
-    """Print the file type breakdown, most common extension first."""
+def print_dataset_summary(console: Console, report: DatasetReport) -> None:
+    """The headline numbers of the run."""
+    summary = report.summary
+
+    rows = Table(box=box.ROUNDED, show_header=False)
+    rows.add_column("Metric", style="cyan")
+    rows.add_column("Value", style="green")
+    rows.add_row("Dataset", report.name)
+    rows.add_row("Location", str(report.path))
+    rows.add_row("Files", f"{summary.files:,}")
+    rows.add_row("Total size", humanize.naturalsize(summary.size_bytes, binary=True))
+    rows.add_row("Analyzed", f"{summary.analyzed:,} of {summary.files:,} file(s)")
+    if summary.unsupported:
+        rows.add_row("Unsupported", f"[yellow]{summary.unsupported:,}[/yellow]")
+    if summary.failed:
+        rows.add_row("Failed", f"[red]{summary.failed:,}[/red]")
+    console.print(rows)
+
+    if report.composition:
+        print_composition(console, report)
+
+
+def print_composition(console: Console, report: DatasetReport) -> None:
+    """The file type breakdown, biggest group first - the model ordered it."""
     composition = Table(title="Composition", box=box.ROUNDED)
     composition.add_column("Extension", style="cyan")
     composition.add_column("Files", justify="right", style="green")
     composition.add_column("Size", justify="right", style="green")
-    for extension, count, size in format_rows(dataset):
-        composition.add_row(extension, f"{count:,}", humanize.naturalsize(size, binary=True))
+    composition.add_column("Share", justify="right", style="green")
+
+    total = report.summary.files
+    for row in report.composition:
+        share = f"{row.files / total * 100:.1f}%" if total else "-"
+        composition.add_row(
+            row.extension,
+            f"{row.files:,}",
+            humanize.naturalsize(row.size_bytes, binary=True),
+            share,
+        )
     console.print(composition)
 
 
-def print_quality_observations(console: Console, quality: QualityReport) -> None:
+def print_quality_status(console: Console, report: DatasetReport) -> None:
     """
-    Print the dataset level findings.
+    The one section that always prints.
 
-    Findings about one file are printed next to that file; the ones about the
-    dataset as a whole (documentation, image consistency, coverage) belong up
-    here, where a reader meets them before the per-file detail.
+    "0 critical" is a statement worth making: a reader who sees no findings
+    should not have to wonder whether the checks ran at all.
     """
-    findings = quality.dataset_findings
+    counts = report.severity_counts
+
+    status = Table(title="Quality status", box=box.ROUNDED)
+    status.add_column("Severity", style="cyan")
+    status.add_column("Observations", justify="right")
+    for severity in (Severity.CRITICAL, Severity.WARNING, Severity.INFO):
+        status.add_row(_severity_text(severity), f"{counts[str(severity)]:,}")
+    console.print(status)
+    console.print(f"  [dim]{_status_sentence(report)}[/dim]")
+
+
+def print_important_findings(console: Console, report: DatasetReport) -> None:
+    """
+    The observations that need attention, most urgent first.
+
+    Nothing is printed for a dataset with no findings. The absence of this
+    section is the statement; a "no findings" box would only add noise to every
+    clean run.
+    """
+    findings = report.findings
     if not findings:
         return
 
-    table = Table(title="Quality observations", box=box.ROUNDED)
+    listed, omitted = _cap(findings, MAX_LISTED_FINDINGS)
+    table = Table(title="Important findings", box=box.ROUNDED)
     table.add_column("Severity")
     table.add_column("Category", style="magenta")
     table.add_column("Observation")
-    for finding in findings:
-        table.add_row(_severity_text(finding.severity), str(finding.category), finding.message)
+    table.add_column("Where", style="dim")
+
+    for finding in listed:
+        table.add_row(
+            _severity_text(finding.severity),
+            str(finding.category),
+            finding.message,
+            _where(finding),
+        )
     console.print(table)
 
-
-def _severity_text(severity: Severity) -> Text:
-    """Severity as a coloured word, so the table still reads when piped."""
-    return Text(str(severity), style=SEVERITY_STYLE[severity])
-
-
-def format_rows(dataset: DatasetInfo) -> list[tuple[str, int, int]]:
-    """Format breakdown as (extension, files, bytes), most common first."""
-    rows = [
-        (extension or NO_EXTENSION, count, size)
-        for extension, (count, size) in dataset.format_breakdown.items()
-    ]
-    return sorted(rows, key=lambda row: (-row[1], row[0]))
-
-
-def print_analysis_report(
-    console: Console,
-    file_info: FileInfo,
-    result: AnalysisResult,
-    findings: tuple[QualityFinding, ...] = (),
-) -> None:
-    """
-    Print the report of a single file, dispatching on the detected type.
-
-    ``findings`` are the quality observations about this file. They are printed
-    after the measurements they interpret, so both stay visible together. A file
-    that failed carries only the error line: the integrity finding would repeat
-    that same message.
-    """
-    console.print()
-    console.rule(f"[bold]{file_info.path.name}[/bold] ({result.file_type})", align="left")
-
-    if not result.ok:
-        console.print(f"[red]Error:[/red] {result.error}")
-        return
-
-    printer = _REPORT_PRINTERS.get(result.file_type, print_generic_report)
-    printer(console, result.details)
-
-    # "note" is an analyzer telling the truth about its own parsing (sampling,
-    # skipped lines); "warning"/"critical" is a quality judgement on top.
-    for note in result.warnings:
-        console.print(f"  [dim]note[/dim] {note}")
-
-    _print_findings(console, findings)
-
-
-def _print_findings(console: Console, findings: tuple[QualityFinding, ...]) -> None:
-    """Print one indented, severity coloured line per finding."""
-    for finding in findings:
-        style = SEVERITY_STYLE[finding.severity]
-        console.print(f"  [{style}]{finding.severity}[/] {finding.message}")
-
-
+    if omitted:
+        console.print(f"  [dim]{omitted:,} further observation(s) are not listed here[/dim]")
 def print_generic_report(console: Console, details: dict) -> None:
     """Fallback renderer for a file type without a dedicated one."""
     for key, value in details.items():
@@ -378,23 +380,136 @@ def _counters(info: dict) -> list[tuple[str, int]]:
     return [(label, info[key]) for label, key in labels if isinstance(info.get(key), int)]
 
 
-def print_summary_footer(console: Console, results: ScanResults, quality: QualityReport) -> None:
-    """
-    Close the report with the counts a reader wants to take away.
 
-    It always prints, even for a clean dataset: "0 critical" is a statement
-    worth making, and its absence would be ambiguous.
+def print_file_report(console: Console, entry: FileReport) -> None:
     """
-    failures = sum(1 for _, result in results if result is not None and not result.ok)
-    unsupported = sum(1 for _, result in results if result is None)
-    counts = quality.counts
+    One file: what was measured, what was found, what the analyzer noted.
+
+    ``note`` is an analyzer telling the truth about its own parsing (sampling,
+    skipped lines); a severity word is a quality judgement on top of it. Both
+    stay visible, because they answer different questions. A file that failed
+    carries only the error: the integrity finding would repeat that same line.
+    """
+    console.print()
+    console.rule(f"[bold]{entry.name}[/bold] ({entry.file_type})", align="left")
+
+    if entry.is_unsupported:
+        console.print("  [dim]no analyzer for this file type, so it was not inspected[/dim]")
+        return
+
+    analysis = entry.analysis
+    if analysis is None:  # unreachable: is_unsupported covers a missing analysis
+        return
+
+    if not analysis.ok:
+        console.print(f"  [red]Error:[/red] {analysis.error}")
+        return
+
+    printer = _REPORT_PRINTERS.get(entry.file_type, print_generic_report)
+    printer(console, analysis.details)
+
+    for note in analysis.warnings:
+        console.print(f"  [dim]note[/dim] {note}")
+
+    for finding in entry.findings:
+        style = SEVERITY_STYLE[finding.severity]
+        console.print(f"  [{style}]{finding.severity}[/] {finding.message}")
+
+
+def print_recommendations(console: Console, report: DatasetReport) -> None:
+    """
+    The rule based next steps, most urgent first.
+
+    Each line says what to do, why, and how many observations it answers, so a
+    reader can check it against the findings above instead of taking it on
+    faith. There is no scoring and no advice about what the data means - only
+    what the measurements support.
+    """
+    if not report.recommendations:
+        console.print()
+        console.print("[dim]No recommendations: nothing that was measured needs action.[/dim]")
+        return
+
+    table = Table(title="Recommendations", box=box.ROUNDED, show_lines=True)
+    table.add_column("#", justify="right", style="dim")
+    table.add_column("Severity")
+    table.add_column("Next step")
+    table.add_column("Why", style="dim")
+
+    for index, recommendation in enumerate(report.recommendations, start=1):
+        table.add_row(
+            str(index),
+            _severity_text(recommendation.severity),
+            _recommendation_action(recommendation),
+            recommendation.rationale,
+        )
+
+    console.print()
+    console.print(table)
+
+
+def print_summary_footer(console: Console, report: DatasetReport) -> None:
+    """
+    Close with the counts a reader takes away.
+
+    It always prints, even for a clean dataset: the same sentence carrying a
+    zero is what makes the numbers of two runs comparable.
+    """
+    summary = report.summary
+    counts = report.severity_counts
 
     console.print()
     console.print(
-        f"[dim]{failures:,} file(s) failed, {unsupported:,} unsupported, "
+        f"[dim]{summary.failed:,} file(s) failed, {summary.unsupported:,} unsupported, "
         f"{counts['critical']:,} critical / {counts['warning']:,} warning / "
         f"{counts['info']:,} info observation(s)[/dim]"
     )
+
+
+def _recommendation_action(recommendation: Recommendation) -> str:
+    """One recommendation line: the action, how many findings it covers, examples."""
+    action = recommendation.action
+    if recommendation.affected > 1:
+        action += f" ({recommendation.affected:,} findings)"
+    if recommendation.examples:
+        names = ", ".join(path.name for path in recommendation.examples)
+        action += f" - e.g. {names}"
+    return action
+
+
+def _severity_text(severity: Severity) -> Text:
+    """Severity as a coloured word, so the table still reads when piped."""
+    return Text(str(severity), style=SEVERITY_STYLE[severity])
+
+
+def _status_sentence(report: DatasetReport) -> str:
+    """One line saying what the counts mean, without adding a verdict."""
+    highest = report.highest_severity
+    counts = report.severity_counts
+    if highest is None:
+        return "no quality observations were recorded"
+
+    return (
+        f"highest severity: {highest} - "
+        f"{counts['critical']:,} critical, {counts['warning']:,} warning, "
+        f"{counts['info']:,} info"
+    )
+
+
+def _where(finding: QualityFinding) -> str:
+    """The file a finding is about, or a marker for dataset level findings."""
+    return finding.path.name if finding.path is not None else "dataset"
+
+
+def _cap(entries, limit: int) -> tuple[list, int]:
+    """Split a sequence into "listed" and "counted but summarised"."""
+    listed = list(entries[:limit])
+    return listed, max(0, len(entries) - limit)
+
+
+def _timestamp(moment: datetime) -> str:
+    """Readable local timestamp, without seconds: a report is not a log file."""
+    return moment.strftime("%Y-%m-%d %H:%M %Z").strip()
 
 
 # Keys must match the ``file_type`` each analyzer sets on its AnalysisResult.

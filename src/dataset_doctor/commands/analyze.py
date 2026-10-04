@@ -14,14 +14,10 @@ from rich.console import Console
 
 from dataset_doctor.analyzers import analyze_file
 from dataset_doctor.models.analysis import ScanResults
-from dataset_doctor.models.quality import QualityReport, Severity
+from dataset_doctor.models.quality import Severity
 from dataset_doctor.quality import evaluate
 from dataset_doctor.reports.builder import build_report
-from dataset_doctor.reports.console import (
-    print_analysis_report,
-    print_dataset_summary,
-    print_summary_footer,
-)
+from dataset_doctor.reports.console import print_report
 from dataset_doctor.reports.json import render_json_report
 from dataset_doctor.reports.model import DatasetReport
 from dataset_doctor.scanner.filesystem import scan_dataset
@@ -69,26 +65,23 @@ def analyze(
         console.print(f"[red]Error:[/red] {error}")
         raise typer.Exit(code=1) from error
 
-    # Analyzed once and then handed to whichever renderer was requested, so the
-    # console and the JSON report can never disagree about the numbers.
+    # Analyzed once, judged once, and assembled into one report that is then
+    # handed to whichever renderer was requested: the console and the file
+    # outputs can never disagree about the numbers.
     results: ScanResults = [
         (file, analyze_file(file.path, sample_size=sample_size)) for file in dataset.files
     ]
 
     # The quality engine never raises: a failing check arrives as a finding, so
     # one broken check cannot cost the user the rest of the report.
-    quality = evaluate(dataset, results)
+    report = build_report(dataset, results, evaluate(dataset, results))
 
     if output_format == "json":
-        _write_json(build_report(dataset, results, quality), output)
+        _write_json(report, output)
     else:
-        print_dataset_summary(console, dataset, results, quality)
-        for file, result in results:
-            if result is not None:
-                print_analysis_report(console, file, result, quality.for_file(file.path))
-        print_summary_footer(console, results, quality)
+        print_report(console, report)
 
-    _fail_if_requested(quality, fail_on)
+    _fail_if_requested(report, fail_on)
 
 
 def _write_json(report: DatasetReport, output: Optional[Path]) -> None:
@@ -108,7 +101,7 @@ def _write_json(report: DatasetReport, output: Optional[Path]) -> None:
     console.print(f"[green]Report written to[/green] {output}")
 
 
-def _fail_if_requested(quality: QualityReport, fail_on: str) -> None:
+def _fail_if_requested(report: DatasetReport, fail_on: str) -> None:
     """
     Turn a severity threshold into an exit code for CI use.
 
@@ -116,5 +109,5 @@ def _fail_if_requested(quality: QualityReport, fail_on: str) -> None:
     a build log shows the reason without a second message repeating the count.
     """
     severity = FAIL_ON_SEVERITY.get(fail_on)
-    if severity is not None and quality.meets(severity):
+    if severity is not None and report.quality.meets(severity):
         raise typer.Exit(code=1)
