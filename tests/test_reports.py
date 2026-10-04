@@ -22,37 +22,26 @@ def analyze_all(dataset):
     return [(file, analyze_file(file.path)) for file in dataset.files]
 
 
-def report_for(dataset):
-    """The report model for a dataset, quality findings included."""
+def report_for(path):
+    """The report model for a dataset directory, quality findings included."""
+    dataset = scan_dataset(path)
     results = analyze_all(dataset)
     return build_report(dataset, results, evaluate(dataset, results))
 
 
-def build(dataset):
+def build(path):
     """The JSON document for a dataset, quality findings included."""
-    return build_document(report_for(dataset))
+    return build_document(report_for(path))
 
 
-def render(dataset):
+def render(path):
     """The rendered JSON report for a dataset."""
-    return render_json_report(report_for(dataset))
-
-
-def _documented_dataset(tmp_path):
-    """A tiny dataset carrying everything the documentation check looks for."""
-    documented = tmp_path / "documented"
-    documented.mkdir(exist_ok=True)
-    (documented / "data.csv").write_text("a,b\n1,2\n2,3\n", encoding="utf-8")
-    (documented / "README.md").write_text("documented", encoding="utf-8")
-    (documented / "metadata.json").write_text('{"name": "tiny"}', encoding="utf-8")
-    (documented / "LICENSE").write_text("MIT", encoding="utf-8")
-    return scan_dataset(documented)
+    return render_json_report(report_for(path))
 
 
 def test_json_report_describes_dataset_and_files(sample_dataset):
     dataset = scan_dataset(sample_dataset)
-
-    document = build(dataset)
+    document = build(sample_dataset)
 
     assert document["tool"] == "dataset-doctor"
     assert document["report_version"] == 1
@@ -63,9 +52,7 @@ def test_json_report_describes_dataset_and_files(sample_dataset):
 
 
 def test_json_report_is_serializable_and_records_failures(sample_dataset):
-    dataset = scan_dataset(sample_dataset)
-
-    document = json.loads(render(dataset))
+    document = json.loads(render(sample_dataset))
 
     (broken,) = [entry for entry in document["files"] if entry["name"] == "broken.png"]
     assert broken["analysis"]["ok"] is False
@@ -73,9 +60,7 @@ def test_json_report_is_serializable_and_records_failures(sample_dataset):
 
 
 def test_json_report_marks_unsupported_files_as_null(sample_dataset):
-    dataset = scan_dataset(sample_dataset)
-
-    document = build(dataset)
+    document = build(sample_dataset)
 
     (notes,) = [entry for entry in document["files"] if entry["name"] == "notes.txt"]
     assert notes["analysis"] is None
@@ -83,18 +68,16 @@ def test_json_report_marks_unsupported_files_as_null(sample_dataset):
 
 
 def test_json_report_keeps_analysis_details_plain(sample_dataset):
-    dataset = scan_dataset(sample_dataset)
-
-    (row,) = [entry for entry in build(dataset)["files"] if entry["name"] == "data.csv"]
+    (row,) = [
+        entry for entry in build(sample_dataset)["files"] if entry["name"] == "data.csv"
+    ]
 
     assert row["analysis"]["details"]["column_count"] == 2
     assert isinstance(row["analysis"]["details"]["missing_pct"], float)
 
 
 def test_json_report_carries_the_quality_block(sample_dataset):
-    dataset = scan_dataset(sample_dataset)
-
-    quality = build(dataset)["quality"]
+    quality = build(sample_dataset)["quality"]
 
     # 1 critical (broken image), 1 warning (8x4 image), 4 info (unsupported file
     # plus the three documentation findings)
@@ -106,9 +89,7 @@ def test_json_report_carries_the_quality_block(sample_dataset):
 
 
 def test_json_per_file_findings_are_a_subset_of_the_quality_list(sample_dataset):
-    dataset = scan_dataset(sample_dataset)
-
-    document = build(dataset)
+    document = build(sample_dataset)
     listed = {finding["message"] for finding in document["quality"]["findings"]}
 
     per_file = 0
@@ -126,7 +107,7 @@ def test_json_per_file_findings_are_a_subset_of_the_quality_list(sample_dataset)
 def test_console_report_renders_the_whole_audit(sample_dataset):
     console = Console(width=100, record=True)
 
-    print_report(console, report_for(scan_dataset(sample_dataset)))
+    print_report(console, report_for(sample_dataset))
 
     output = console.export_text()
     assert "Dataset Doctor" in output
@@ -143,7 +124,7 @@ def test_console_names_the_dataset_and_when_it_was_produced(sample_dataset):
     dataset = scan_dataset(sample_dataset)
     console = Console(width=100, record=True)
 
-    print_report(console, report_for(dataset))
+    print_report(console, report_for(sample_dataset))
 
     output = console.export_text()
     assert dataset.path.name in output
@@ -154,7 +135,7 @@ def test_console_names_the_dataset_and_when_it_was_produced(sample_dataset):
 def test_console_composition_shows_every_file_type(sample_dataset):
     console = Console(width=100, record=True)
 
-    print_dataset_summary(console, report_for(scan_dataset(sample_dataset)))
+    print_dataset_summary(console, report_for(sample_dataset))
 
     output = console.export_text()
     # Rich frames tables with box drawing, so a row begins with a bar, not the value.
@@ -164,8 +145,7 @@ def test_console_composition_shows_every_file_type(sample_dataset):
 
 
 def test_console_prints_a_per_file_finding_next_to_its_file(mouse_csv):
-    dataset = scan_dataset(mouse_csv.parent)
-    report = report_for(dataset)
+    report = report_for(mouse_csv.parent)
     console = Console(width=100, record=True)
 
     (entry,) = report.files
@@ -175,7 +155,7 @@ def test_console_prints_a_per_file_finding_next_to_its_file(mouse_csv):
 
 
 def test_console_marks_files_no_analyzer_understands(sample_dataset):
-    report = report_for(scan_dataset(sample_dataset))
+    report = report_for(sample_dataset)
     console = Console(width=100, record=True)
 
     (notes,) = [entry for entry in report.files if entry.name == "notes.txt"]
@@ -184,9 +164,8 @@ def test_console_marks_files_no_analyzer_understands(sample_dataset):
     assert "no analyzer for this file type" in console.export_text()
 
 
-def test_console_finding_section_is_skipped_when_there_is_nothing_to_say(tmp_path):
-    documented = _documented_dataset(tmp_path)
-    report = report_for(documented)
+def test_console_finding_section_is_skipped_when_there_is_nothing_to_say(documented_dataset):
+    report = report_for(documented_dataset)
 
     console = Console(width=100, record=True)
     print_important_findings(console, report)
@@ -195,10 +174,10 @@ def test_console_finding_section_is_skipped_when_there_is_nothing_to_say(tmp_pat
     assert console.export_text() == ""
 
 
-def test_console_footer_always_reports_the_counts(tmp_path):
+def test_console_footer_always_reports_the_counts(documented_dataset):
     """A clean dataset still gets a footer: "0 critical" is worth stating."""
     console = Console(width=100, record=True)
-    print_summary_footer(console, report_for(_documented_dataset(tmp_path)))
+    print_summary_footer(console, report_for(documented_dataset))
 
     output = console.export_text()
     assert "0 file(s) failed" in output
@@ -207,7 +186,7 @@ def test_console_footer_always_reports_the_counts(tmp_path):
 
 def test_console_and_json_report_the_same_findings(sample_dataset):
     """Two formats, one truth - the parity rule the reporting layer rests on."""
-    report = report_for(scan_dataset(sample_dataset))
+    report = report_for(sample_dataset)
 
     # A wide console so no cell has to be folded across lines: then every finding
     # must appear verbatim, exactly as the JSON document states it.
@@ -225,7 +204,7 @@ def test_console_and_json_report_the_same_findings(sample_dataset):
 
 def test_json_report_records_when_it_was_generated(sample_dataset):
     """The document is meant to be archived, so it has to say when it was made."""
-    document = build(scan_dataset(sample_dataset))
+    document = build(sample_dataset)
 
     generated_at = datetime.fromisoformat(document["generated_at"])
     assert generated_at.tzinfo is not None
@@ -233,7 +212,7 @@ def test_json_report_records_when_it_was_generated(sample_dataset):
 
 def test_json_report_counts_add_up_to_the_file_count(sample_dataset):
     """Analyzed + failed + unsupported == files is what makes coverage checkable."""
-    dataset_block = build(scan_dataset(sample_dataset))["dataset"]
+    dataset_block = build(sample_dataset)["dataset"]
 
     assert (
         dataset_block["analyzed"] + dataset_block["failed"] + dataset_block["unsupported"]
@@ -244,7 +223,7 @@ def test_json_report_counts_add_up_to_the_file_count(sample_dataset):
 def test_json_report_carries_the_summary_statistics(sample_dataset):
     dataset = scan_dataset(sample_dataset)
 
-    statistics = build(dataset)["statistics"]
+    statistics = build(sample_dataset)["statistics"]
 
     assert statistics["analyzed_share_pct"] == round(3 / dataset.total_files * 100, 2)
     assert statistics["category_counts"]["integrity"] == 2
@@ -258,7 +237,7 @@ def test_json_report_carries_the_summary_statistics(sample_dataset):
 
 
 def test_json_report_lists_rule_based_recommendations(sample_dataset):
-    document = build(scan_dataset(sample_dataset))
+    document = build(sample_dataset)
 
     actions = [item["action"] for item in document["recommendations"]]
     checks = {item["check"] for item in document["recommendations"]}

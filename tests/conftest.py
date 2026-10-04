@@ -118,6 +118,18 @@ def make_npy(tmp_path):
 
 
 @pytest.fixture
+def documented_dataset(tmp_path):
+    """A dataset carrying a README, metadata and a licence: nothing to report."""
+    dataset = tmp_path / "documented"
+    dataset.mkdir()
+    (dataset / "data.csv").write_text("a,b\n1,2\n2,3\n", encoding="utf-8")
+    (dataset / "README.md").write_text("documented", encoding="utf-8")
+    (dataset / "metadata.json").write_text('{"name": "tiny"}', encoding="utf-8")
+    (dataset / "LICENSE").write_text("MIT", encoding="utf-8")
+    return dataset
+
+
+@pytest.fixture
 def sample_dataset(tmp_path):
     """A dataset holding analyzable, unsupported and unreadable files."""
     dataset = tmp_path / "dataset"

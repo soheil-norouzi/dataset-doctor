@@ -18,6 +18,7 @@ from dataset_doctor.models.quality import Severity
 from dataset_doctor.quality import evaluate
 from dataset_doctor.reports.builder import build_report
 from dataset_doctor.reports.console import print_report
+from dataset_doctor.reports.html import render_html_report
 from dataset_doctor.reports.json import render_json_report
 from dataset_doctor.reports.model import DatasetReport
 from dataset_doctor.scanner.filesystem import scan_dataset
@@ -38,10 +39,11 @@ def analyze(
         "--sample-size",
         help="Rows/values inspected per file (0 = analyze everything).",
     ),
-    output_format: Literal["console", "json"] = typer.Option(
+    output_format: Literal["console", "json", "html"] = typer.Option(
         "console",
         "--format",
-        help="Report format: human readable console output, or JSON.",
+        "-f",
+        help="Report format: console, JSON, or a self-contained HTML page.",
     ),
     output: Optional[Path] = typer.Option(
         None,
@@ -76,24 +78,29 @@ def analyze(
     # one broken check cannot cost the user the rest of the report.
     report = build_report(dataset, results, evaluate(dataset, results))
 
-    if output_format == "json":
-        _write_json(report, output)
-    else:
+    if output_format == "console":
         print_report(console, report)
+    elif output_format == "json":
+        _emit(render_json_report(report) + "\n", output)
+    else:
+        _emit(render_html_report(report), output)
 
     _fail_if_requested(report, fail_on)
 
 
-def _write_json(report: DatasetReport, output: Optional[Path]) -> None:
-    """Print the JSON report, or write it to a file when asked."""
-    document = render_json_report(report)
+def _emit(document: str, output: Optional[Path]) -> None:
+    """
+    Print a rendered report, or write it to a file when asked.
 
+    Shared by every file format so they all behave the same way on screen, on
+    disk, and when the destination cannot be written.
+    """
     if output is None:
         typer.echo(document)
         return
 
     try:
-        output.write_text(document + "\n", encoding="utf-8")
+        output.write_text(document, encoding="utf-8")
     except OSError as error:
         console.print(f"[red]Error:[/red] could not write {output}: {error}")
         raise typer.Exit(code=1) from error
