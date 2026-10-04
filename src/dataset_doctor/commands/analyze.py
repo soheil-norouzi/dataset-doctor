@@ -14,15 +14,16 @@ from rich.console import Console
 
 from dataset_doctor.analyzers import analyze_file
 from dataset_doctor.models.analysis import ScanResults
-from dataset_doctor.models.dataset import DatasetInfo
 from dataset_doctor.models.quality import QualityReport, Severity
 from dataset_doctor.quality import evaluate
+from dataset_doctor.reports.builder import build_report
 from dataset_doctor.reports.console import (
     print_analysis_report,
     print_dataset_summary,
     print_summary_footer,
 )
 from dataset_doctor.reports.json import render_json_report
+from dataset_doctor.reports.model import DatasetReport
 from dataset_doctor.scanner.filesystem import scan_dataset
 
 console = Console()
@@ -79,7 +80,7 @@ def analyze(
     quality = evaluate(dataset, results)
 
     if output_format == "json":
-        _write_json(dataset, results, quality, output)
+        _write_json(build_report(dataset, results, quality), output)
     else:
         print_dataset_summary(console, dataset, results, quality)
         for file, result in results:
@@ -90,21 +91,16 @@ def analyze(
     _fail_if_requested(quality, fail_on)
 
 
-def _write_json(
-    dataset: DatasetInfo,
-    results: ScanResults,
-    quality: QualityReport,
-    output: Optional[Path],
-) -> None:
+def _write_json(report: DatasetReport, output: Optional[Path]) -> None:
     """Print the JSON report, or write it to a file when asked."""
-    report = render_json_report(dataset, results, quality)
+    document = render_json_report(report)
 
     if output is None:
-        typer.echo(report)
+        typer.echo(document)
         return
 
     try:
-        output.write_text(report + "\n", encoding="utf-8")
+        output.write_text(document + "\n", encoding="utf-8")
     except OSError as error:
         console.print(f"[red]Error:[/red] could not write {output}: {error}")
         raise typer.Exit(code=1) from error

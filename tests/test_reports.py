@@ -1,9 +1,11 @@
 import json
+from datetime import datetime
 
 from rich.console import Console
 
 from dataset_doctor.analyzers import analyze_file
 from dataset_doctor.quality import evaluate
+from dataset_doctor.reports.builder import build_report
 from dataset_doctor.reports.console import (
     format_rows,
     print_analysis_report,
@@ -11,7 +13,7 @@ from dataset_doctor.reports.console import (
     print_quality_observations,
     print_summary_footer,
 )
-from dataset_doctor.reports.json import build_report, render_json_report
+from dataset_doctor.reports.json import build_document, render_json_report
 from dataset_doctor.scanner.filesystem import scan_dataset
 
 
@@ -20,16 +22,20 @@ def analyze_all(dataset):
     return [(file, analyze_file(file.path)) for file in dataset.files]
 
 
-def build(dataset):
-    """The JSON document for a dataset, quality findings included."""
+def report_for(dataset):
+    """The report model for a dataset, quality findings included."""
     results = analyze_all(dataset)
     return build_report(dataset, results, evaluate(dataset, results))
 
 
+def build(dataset):
+    """The JSON document for a dataset, quality findings included."""
+    return build_document(report_for(dataset))
+
+
 def render(dataset):
     """The rendered JSON report for a dataset."""
-    results = analyze_all(dataset)
-    return render_json_report(dataset, results, evaluate(dataset, results))
+    return render_json_report(report_for(dataset))
 
 
 def test_json_report_describes_dataset_and_files(sample_dataset):
@@ -182,3 +188,48 @@ def test_footer_always_reports_the_counts(tmp_path):
     output = console.export_text()
     assert "0 file(s) failed" in output
     assert "0 critical / 0 warning / 0 info observation(s)" in output
+
+
+def test_json_report_records_when_it_was_generated(sample_dataset):
+    """The document is meant to be archived, so it has to say when it was made."""
+    document = build(scan_dataset(sample_dataset))
+
+    generated_at = datetime.fromisoformat(document["generated_at"])
+    assert generated_at.tzinfo is not None
+
+
+def test_json_report_counts_add_up_to_the_file_count(sample_dataset):
+    """Analyzed + failed + unsupported == files is what makes coverage checkable."""
+    dataset_block = build(scan_dataset(sample_dataset))["dataset"]
+
+    assert (
+        dataset_block["analyzed"] + dataset_block["failed"] + dataset_block["unsupported"]
+        == dataset_block["files"]
+    )
+
+
+def test_json_report_carries_the_summary_statistics(sample_dataset):
+    dataset = scan_dataset(sample_dataset)
+
+    statistics = build(dataset)["statistics"]
+
+    assert statistics["analyzed_share_pct"] == round(3 / dataset.total_files * 100, 2)
+    assert statistics["category_counts"]["integrity"] == 2
+
+    largest = statistics["largest_files"]
+    assert len(largest) == min(5, dataset.total_files)
+    # The report claims to list the biggest files first, so check the claim.
+    assert [item["size_bytes"] for item in largest] == sorted(
+        (item["size_bytes"] for item in largest), reverse=True
+    )
+
+
+def test_json_report_lists_rule_based_recommendations(sample_dataset):
+    document = build(scan_dataset(sample_dataset))
+
+    actions = [item["action"] for item in document["recommendations"]]
+    checks = {item["check"] for item in document["recommendations"]}
+
+    assert any("README" in action for action in actions)
+    assert "metadata" in checks
+    assert all(item["severity"] in {"info", "warning", "critical"} for item in document["recommendations"])
