@@ -47,7 +47,7 @@ Options for `analyze`:
 | Option | Description |
 | --- | --- |
 | `--sample-size N` | Inspect at most `N` rows/values per file (default `1000`, `0` = everything) |
-| `--format console\|json` | Report format: human readable output, or machine readable JSON |
+| `--format console\|json\|html\|pdf` | Report format: human readable output, machine readable JSON, a self-contained HTML page, or a printable PDF (PDF needs `--output`) |
 | `--output PATH` | Write the report to a file instead of printing it |
 | `--fail-on none\|warning\|critical` | Exit with status `1` when findings reach that severity (for CI) |
 
@@ -243,7 +243,7 @@ src/dataset_doctor/
 │                    checks/{coverage,files,missing_values,duplicates,consistency,metadata}.py
 ├── models/          file.py, dataset.py, analysis.py, quality.py
 ├── scanner/filesystem.py
-└── reports/         console.py, json.py
+└── reports/         console.py, json.py, html.py, pdf.py
 ```
 
 ---
@@ -268,7 +268,8 @@ image (`image.png`), so that error handling is visible end to end.
 ## Status and limitations
 
 Working today: scanning, four analyzers, six quality checks, console reporting, JSON export with
-quality findings, a CI gate (`--fail-on`), and a linted, tested code base.
+quality findings, self-contained HTML reports, printable PDF reports rendered from that HTML
+(`--format pdf --output report.pdf`), a CI gate (`--fail-on`), and a linted, tested code base.
 
 Not implemented yet:
 
@@ -278,7 +279,6 @@ Not implemented yet:
   make. It needs a streaming pass with a size budget, not a shortcut.
 - Class balance and label checks: they need to know which column or folder holds the labels.
 - Documentation generation (README, dataset card) from the measurements that already exist.
-- HTML and PDF reports.
 - Domain profiles (`--profile neuroscience`) so that checks can adapt to a field.
 - Thresholds on the command line or in a config file; today they are one Python object.
 - Continuous integration and a published package on PyPI.
@@ -291,7 +291,7 @@ Not implemented yet:
 | --- | --- |
 | 4 | Analyzers, JSON report, tests, linting - done |
 | 5 | Dataset quality engine: integrity, missing values, duplicates, image consistency, metadata, coverage - done |
-| 6 | Reporting: HTML report and charts; more formats (Parquet, HDF5, NIfTI); thresholds in config |
+| 6 | Reporting: HTML report (done), PDF export (done); more formats (Parquet, HDF5, NIfTI); thresholds in config |
 | 7+ | An optional explanation layer on top of the measured facts, plus dataset documentation generation |
 
 The engine stays deterministic and local-first on purpose: any future language-model layer will only

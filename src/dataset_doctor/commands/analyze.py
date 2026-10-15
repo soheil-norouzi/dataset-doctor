@@ -21,6 +21,7 @@ from dataset_doctor.reports.console import print_report
 from dataset_doctor.reports.html import render_html_report
 from dataset_doctor.reports.json import render_json_report
 from dataset_doctor.reports.model import DatasetReport
+from dataset_doctor.reports.pdf import render_pdf_report
 from dataset_doctor.scanner.filesystem import scan_dataset
 
 console = Console()
@@ -39,11 +40,11 @@ def analyze(
         "--sample-size",
         help="Rows/values inspected per file (0 = analyze everything).",
     ),
-    output_format: Literal["console", "json", "html"] = typer.Option(
+    output_format: Literal["console", "json", "html", "pdf"] = typer.Option(
         "console",
         "--format",
         "-f",
-        help="Report format: console, JSON, or a self-contained HTML page.",
+        help="Report format: console, JSON, a self-contained HTML page, or a printable PDF.",
     ),
     output: Optional[Path] = typer.Option(
         None,
@@ -82,8 +83,10 @@ def analyze(
         print_report(console, report)
     elif output_format == "json":
         _emit(render_json_report(report) + "\n", output)
-    else:
+    elif output_format == "html":
         _emit(render_html_report(report), output)
+    else:
+        _emit_bytes(render_pdf_report(report), output)
 
     _fail_if_requested(report, fail_on)
 
@@ -101,6 +104,26 @@ def _emit(document: str, output: Optional[Path]) -> None:
 
     try:
         output.write_text(document, encoding="utf-8")
+    except OSError as error:
+        console.print(f"[red]Error:[/red] could not write {output}: {error}")
+        raise typer.Exit(code=1) from error
+
+    console.print(f"[green]Report written to[/green] {output}")
+
+
+def _emit_bytes(document: bytes, output: Optional[Path]) -> None:
+    """
+    Write a binary report (PDF) to a file, or refuse to print it on screen.
+
+    PDF bytes on stdout would corrupt a terminal and a pipe alike, so the
+    command requires ``--output`` instead of guessing.
+    """
+    if output is None:
+        console.print("[red]Error:[/red] --format pdf requires --output PATH")
+        raise typer.Exit(code=1)
+
+    try:
+        output.write_bytes(document)
     except OSError as error:
         console.print(f"[red]Error:[/red] could not write {output}: {error}")
         raise typer.Exit(code=1) from error

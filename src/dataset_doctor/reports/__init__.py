@@ -24,6 +24,7 @@ from dataset_doctor.reports.model import (
     ReportStatistics,
     ReportSummary,
 )
+from dataset_doctor.reports.pdf import html_to_pdf, render_pdf_report
 from dataset_doctor.reports.recommendations import (
     RULES,
     Rule,
@@ -44,8 +45,10 @@ __all__ = [
     "ReportSummary",
     "build_document",
     "build_report",
+    "html_to_pdf",
     "render_html_report",
     "recommendations_for",
     "render_json_report",
+    "render_pdf_report",
     "rule_for",
 ]

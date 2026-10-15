@@ -135,9 +135,7 @@ def _masthead(report: DatasetReport) -> str:
         ("Tool", f"dataset-doctor {report.tool_version}"),
         ("Report version", str(report.report_version)),
     ]
-    rows = "".join(
-        f"<dt>{_e(label)}</dt><dd>{_e(value)}</dd>" for label, value in meta
-    )
+    rows = "".join(f"<dt>{_e(label)}</dt><dd>{_e(value)}</dd>" for label, value in meta)
     return (
         '<header class="masthead">'
         "<h1>Dataset Doctor audit report</h1>"
@@ -161,14 +159,14 @@ def _summary(report: DatasetReport) -> str:
         ("File types", f"{report.statistics.format_count:,}"),
     ]
     body = "".join(
-        f"<tr><th>{_e(label)}</th><td class=\"num\">{_e(value)}</td></tr>" for label, value in rows
+        f'<tr><th>{_e(label)}</th><td class="num">{_e(value)}</td></tr>' for label, value in rows
     )
 
     return (
         '<section id="summary">'
         "<h2>1. Executive summary</h2>"
         f"{_status_banner(report)}"
-        '<table><caption>Run overview</caption><tbody>'
+        "<table><caption>Run overview</caption><tbody>"
         f"{body}"
         "</tbody></table>"
         "</section>"
@@ -189,7 +187,7 @@ def _status_banner(report: DatasetReport) -> str:
     tone = "critical" if highest.value == "critical" else "warning"
     return (
         f'<p class="banner {tone}">{counts["critical"]:,} critical, '
-        f'{counts["warning"]:,} warning and {counts["info"]:,} informational '
+        f"{counts['warning']:,} warning and {counts['info']:,} informational "
         f"observation(s). Highest severity: <strong>{_e(highest)}</strong>.</p>"
     )
 
@@ -216,9 +214,9 @@ def _composition(report: DatasetReport) -> str:
     return (
         '<section id="composition">'
         "<h2>2. Dataset composition</h2>"
-        '<table><caption>Files per type</caption><thead><tr>'
-        "<th>Extension</th><th class=\"num\">Files</th>"
-        "<th class=\"num\">Size</th><th class=\"num\">Share</th>"
+        "<table><caption>Files per type</caption><thead><tr>"
+        '<th>Extension</th><th class="num">Files</th>'
+        '<th class="num">Size</th><th class="num">Share</th>'
         f"</tr></thead><tbody>{''.join(rows)}</tbody></table>"
         "</section>"
     )
@@ -248,7 +246,9 @@ def _findings(report: DatasetReport) -> str:
             f"<td>{_e(finding.category)}</td>"
             f"<td>{_e(finding.message)}</td>"
             f"<td>{_e(location)}</td>"
-            f'<td class="evidence">{_e(_evidence(finding.evidence))}</td></tr>'
+            # _evidence escapes its own values; escaping again here would
+            # double-encode them and a PDF would show &#x27; literally.
+            f'<td class="evidence">{_evidence(finding.evidence)}</td></tr>'
         )
 
     return (
@@ -257,7 +257,7 @@ def _findings(report: DatasetReport) -> str:
         f'<p class="note">{len(findings):,} observation(s), most urgent first. '
         "Observations describe what was measured; they are not a verdict on whether "
         "the dataset is usable.</p>"
-        '<table><thead><tr><th>Severity</th><th>Category</th><th>Observation</th>'
+        "<table><thead><tr><th>Severity</th><th>Category</th><th>Observation</th>"
         "<th>Where</th><th>Evidence</th></tr></thead>"
         f"<tbody>{''.join(rows)}</tbody></table>"
         "</section>"
@@ -325,7 +325,11 @@ def _measurements(details: dict[str, Any]) -> str:
     simple: list[tuple[str, str]] = []
 
     for key, value in details.items():
-        if isinstance(value, dict) and value and all(isinstance(item, dict) for item in value.values()):
+        if (
+            isinstance(value, dict)
+            and value
+            and all(isinstance(item, dict) for item in value.values())
+        ):
             parts.append(_nested_table(key, value))
             continue
         if isinstance(value, dict):
@@ -334,9 +338,7 @@ def _measurements(details: dict[str, Any]) -> str:
         simple.append((key, _scalar(value)))
 
     if simple:
-        rows = "".join(
-            f"<tr><th>{_e(key)}</th><td>{value}</td></tr>" for key, value in simple
-        )
+        rows = "".join(f"<tr><th>{_e(key)}</th><td>{value}</td></tr>" for key, value in simple)
         parts.append(f"<table><tbody>{rows}</tbody></table>")
 
     content = "".join(parts) if parts else '<p class="note">No measurements recorded.</p>'
@@ -390,7 +392,7 @@ def _recommendations(report: DatasetReport) -> str:
     items = "".join(
         "<li>"
         f"{_badge(recommendation.severity)} <strong>{_e(recommendation.action)}</strong>"
-        f"<p class=\"note\">{_e(recommendation.rationale)}"
+        f'<p class="note">{_e(recommendation.rationale)}'
         + (
             f" Affects {recommendation.affected:,} observation(s)."
             if recommendation.affected > 1

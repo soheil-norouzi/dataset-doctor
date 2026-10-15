@@ -66,6 +66,29 @@ def test_analyze_can_write_json_to_a_file(sample_dataset, tmp_path):
     assert document["dataset"]["path"] == str(sample_dataset)
 
 
+def test_analyze_can_write_a_pdf_report(sample_dataset, tmp_path):
+    report = tmp_path / "report.pdf"
+
+    result = runner.invoke(
+        app,
+        ["analyze", str(sample_dataset), "--format", "pdf", "--output", str(report)],
+    )
+
+    assert result.exit_code == 0
+    assert "Report written to" in result.stdout
+
+    pdf = report.read_bytes()
+    assert pdf.startswith(b"%PDF-1.4")
+    assert pdf.rstrip().endswith(b"%%EOF")
+
+
+def test_analyze_pdf_requires_an_output_file(sample_dataset):
+    result = runner.invoke(app, ["analyze", str(sample_dataset), "--format", "pdf"])
+
+    assert result.exit_code == 1
+    assert "--output" in result.stdout
+
+
 def test_analyze_rejects_an_unknown_format(sample_dataset):
     result = runner.invoke(app, ["analyze", str(sample_dataset), "--format", "xml"])
 
