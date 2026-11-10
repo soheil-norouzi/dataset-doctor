@@ -221,7 +221,7 @@ Quality (quality/)           checks turn measurements into findings
   |
 Models (models/)             FileInfo, DatasetInfo, AnalysisResult, QualityFinding
   |
-Reports (reports/)           console (Rich) and JSON rendering
+Reports (reports/)           builder -> DatasetReport, rendered as console / JSON / HTML / PDF
 ```
 
 Rules that keep it maintainable:
@@ -243,7 +243,8 @@ src/dataset_doctor/
 │                    checks/{coverage,files,missing_values,duplicates,consistency,metadata}.py
 ├── models/          file.py, dataset.py, analysis.py, quality.py
 ├── scanner/filesystem.py
-└── reports/         console.py, json.py, html.py, pdf.py
+└── reports/         builder.py, model.py, recommendations.py,
+                     console.py, json.py, html.py, pdf.py
 ```
 
 ---
@@ -291,8 +292,9 @@ Not implemented yet:
 | --- | --- |
 | 4 | Analyzers, JSON report, tests, linting - done |
 | 5 | Dataset quality engine: integrity, missing values, duplicates, image consistency, metadata, coverage - done |
-| 6 | Reporting: HTML report (done), PDF export (done); more formats (Parquet, HDF5, NIfTI); thresholds in config |
-| 7+ | An optional explanation layer on top of the measured facts, plus dataset documentation generation |
+| 6 | Reporting: report model + builder, console, JSON, HTML, PDF - done |
+| 7 | More formats, content-level duplicate files, label/class balance, configurable thresholds, dataset documentation |
+| 8+ | An optional explanation layer on top of the measured facts |
 
 The engine stays deterministic and local-first on purpose: any future language-model layer will only
 explain numbers this tool measured.
