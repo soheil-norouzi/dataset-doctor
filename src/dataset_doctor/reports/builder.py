@@ -34,6 +34,10 @@ from dataset_doctor.reports.recommendations import recommendations_for
 #: How many files the statistics block quotes as the largest ones.
 MAX_LARGEST_FILES = 5
 
+#: How many excluded paths the report quotes as examples. The count is exact;
+#: the list is bounded so a folder of thousands of ignored files stays readable.
+MAX_EXCLUDED_EXAMPLES = 5
+
 #: Label used for files that have no extension at all.
 NO_EXTENSION = "(none)"
 
@@ -80,6 +84,9 @@ class ReportBuilder:
             files=_files(dataset, analyses, quality),
             recommendations=self._recommender(quality),
             statistics=_statistics(dataset, summary, quality),
+            exclude_patterns=dataset.exclude_patterns,
+            excluded_examples=tuple(dataset.excluded[:MAX_EXCLUDED_EXAMPLES]),
+            unmatched_patterns=dataset.unmatched_patterns,
         )
 
 
@@ -106,7 +113,8 @@ def _summary(dataset: DatasetInfo, analyses: ScanResults) -> ReportSummary:
 
     The three counts are what make a coverage statement checkable - a reader can
     add them up and get ``files`` back, instead of taking the report's word for
-    how much of the dataset it saw.
+    how much of the dataset it saw. ``excluded`` is kept outside that sum: the
+    files a user excluded were never candidates for analysis.
     """
     analyzed = 0
     failed = 0
@@ -126,6 +134,7 @@ def _summary(dataset: DatasetInfo, analyses: ScanResults) -> ReportSummary:
         failed=failed,
         unsupported=unsupported,
         size_bytes=dataset.total_size,
+        excluded=dataset.excluded_count,
     )
 
 

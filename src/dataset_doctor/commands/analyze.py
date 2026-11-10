@@ -35,6 +35,16 @@ FAIL_ON_SEVERITY: dict[str, Severity] = {
 
 def analyze(
     path: Path = typer.Argument(..., help="Directory containing the dataset."),
+    exclude: Optional[list[str]] = typer.Option(
+        None,
+        "--exclude",
+        "-x",
+        help=(
+            "Glob of files to leave out; repeat for several patterns. Matched against the "
+            "path relative to the dataset: '*' stays inside one folder, '**' crosses "
+            "folders, and a pattern without '/' also matches any file or folder name."
+        ),
+    ),
     sample_size: int = typer.Option(
         1000,
         "--sample-size",
@@ -61,7 +71,7 @@ def analyze(
     Analyze a dataset directory and report on its data quality.
     """
     try:
-        dataset = scan_dataset(path)
+        dataset = scan_dataset(path, exclude=exclude or [])
     except OSError as error:
         # Only a bad path is fatal. Unreadable files *inside* the dataset are
         # reported as part of the report, so the scan keeps going.

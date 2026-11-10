@@ -102,6 +102,53 @@ def test_json_per_file_findings_are_a_subset_of_the_quality_list(sample_dataset)
     )
 
 
+def report_for_excluded(path, patterns):
+    """A report for a directory scanned with ``--exclude`` patterns."""
+    dataset = scan_dataset(path, exclude=patterns)
+    results = analyze_all(dataset)
+    return build_report(dataset, results, evaluate(dataset, results))
+
+
+def test_json_document_states_the_exclusions(tmp_path):
+    """A machine consumer must be able to tell the dataset from the folder."""
+    (tmp_path / "keep.csv").write_text("a\n1\n", encoding="utf-8")
+    (tmp_path / "junk.tmp").write_text("x", encoding="utf-8")
+
+    document = build_document(report_for_excluded(tmp_path, ["*.tmp"]))
+
+    dataset = document["dataset"]
+    assert dataset["files"] == 1
+    assert dataset["excluded"] == 1
+    assert dataset["files_on_disk"] == 2
+    assert dataset["exclude_patterns"] == ["*.tmp"]
+    assert dataset["excluded_examples"][0]["pattern"] == "*.tmp"
+    assert dataset["excluded_examples"][0]["path"].endswith("junk.tmp")
+
+
+def test_console_summary_names_the_exclusions(tmp_path):
+    (tmp_path / "keep.csv").write_text("a\n1\n", encoding="utf-8")
+    (tmp_path / "junk.tmp").write_text("x", encoding="utf-8")
+    console = Console(width=100, record=True)
+
+    print_dataset_summary(console, report_for_excluded(tmp_path, ["*.tmp"]))
+
+    output = console.export_text()
+    assert "by --exclude" in output
+    assert "excluded by --exclude: *.tmp" in output
+    assert "junk.tmp" in output
+
+
+def test_console_warns_about_a_pattern_that_matched_nothing(tmp_path):
+    (tmp_path / "keep.csv").write_text("a\n1\n", encoding="utf-8")
+    console = Console(width=100, record=True)
+
+    print_dataset_summary(console, report_for_excluded(tmp_path, ["raw/*"]))
+
+    output = console.export_text()
+    assert "matched no files: raw/*" in output
+    assert "excluded by --exclude" not in output
+
+
 def test_console_report_renders_the_whole_audit(sample_dataset):
     console = Console(width=100, record=True)
 

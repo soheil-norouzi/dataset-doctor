@@ -137,3 +137,66 @@ def test_analyze_marks_sampled_counts(tmp_path):
 
     assert result.exit_code == 0
     assert "sampled" in result.stdout
+
+
+def test_analyze_can_exclude_files(sample_dataset):
+    result = runner.invoke(
+        app,
+        ["analyze", str(sample_dataset), "--exclude", "*.txt", "--format", "json"],
+    )
+
+    assert result.exit_code == 0
+
+    dataset = json.loads(result.stdout)["dataset"]
+    assert dataset["files"] == 4
+    assert dataset["excluded"] == 1
+    assert dataset["files_on_disk"] == 5
+    assert dataset["exclude_patterns"] == ["*.txt"]
+    assert dataset["unmatched_patterns"] == []
+    assert dataset["excluded_examples"][0]["pattern"] == "*.txt"
+
+
+def test_exclude_can_be_repeated(sample_dataset):
+    result = runner.invoke(
+        app,
+        ["analyze", str(sample_dataset), "-x", "*.txt", "-x", "*.png", "--format", "json"],
+    )
+
+    assert result.exit_code == 0
+
+    dataset = json.loads(result.stdout)["dataset"]
+    assert dataset["files"] == 2
+    assert dataset["excluded"] == 3
+    assert dataset["exclude_patterns"] == ["*.txt", "*.png"]
+
+
+def test_exclude_is_reported_in_the_console(sample_dataset):
+    """An exclusion the reader cannot see would silently narrow the report."""
+    result = runner.invoke(app, ["analyze", str(sample_dataset), "-x", "*.txt"])
+
+    assert result.exit_code == 0
+    assert "Excluded" in result.stdout
+    assert "excluded by --exclude: *.txt" in result.stdout
+
+
+def test_excluding_every_file_still_produces_a_report(tmp_path):
+    (tmp_path / "a.csv").write_text("x\n1\n", encoding="utf-8")
+    (tmp_path / "b.csv").write_text("x\n1\n", encoding="utf-8")
+
+    result = runner.invoke(app, ["analyze", str(tmp_path), "-x", "*"])
+
+    assert result.exit_code == 0
+    assert "excluded by --exclude: *" in result.stdout
+    assert "0 of 0 file(s)" in result.stdout
+
+
+def test_exclusions_are_respected_by_the_fail_on_gate(sample_dataset):
+    """Excluding known junk must be able to take a CI gate from red to green."""
+    before = runner.invoke(app, ["analyze", str(sample_dataset), "--fail-on", "critical"])
+    after = runner.invoke(
+        app,
+        ["analyze", str(sample_dataset), "-x", "broken.png", "--fail-on", "critical"],
+    )
+
+    assert before.exit_code == 1
+    assert after.exit_code == 0

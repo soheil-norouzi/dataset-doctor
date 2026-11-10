@@ -50,6 +50,7 @@ dataset-doctor/
 │       │   └── analyze.py            # scan/analyze/evaluate/build/render orchestration
 │       ├── scanner/
 │       │   ├── __init__.py           # scanner package
+│       │   ├── excludes.py           # --exclude pattern normalization and matching
 │       │   └── filesystem.py         # recursive file discovery and inventory models
 │       ├── analyzers/
 │       │   ├── __init__.py           # extension registry, dispatch, exception boundary
@@ -90,7 +91,8 @@ dataset-doctor/
 ├── tests/
 │   ├── conftest.py                   # shared factories and fixtures
 │   ├── test_cli.py                   # CLI arguments, output, and exit behavior
-│   ├── test_scanner.py               # recursive discovery and inventory
+│   ├── test_scanner.py               # recursive discovery, inventory and exclusions
+│   ├── test_excludes.py              # --exclude pattern language
 │   ├── test_registry.py              # extension lookup and analyzer dispatch
 │   ├── test_helpers.py               # shared analyzer helper behavior
 │   ├── test_csv_analyzer.py          # CSV/TSV analyzer behavior
@@ -125,8 +127,9 @@ dataset-doctor/
 
 - `pyproject.toml` defines Python `>=3.12`, package version `0.1.0`, runtime dependencies (`humanize`, `numpy`, `pandas`, `Pillow`, `rich`, `typer`), development dependencies (`pytest`, `ruff`), and the `dataset-doctor = dataset_doctor.cli:main` console script.
 - `src/dataset_doctor/cli.py` creates the Typer app, exposes `version`, and registers `commands.analyze.analyze`.
-- `src/dataset_doctor/commands/analyze.py` owns the user-facing options and coordinates the complete run. It supports console, JSON, HTML, and PDF; sampling; file output; and `--fail-on none|warning|critical`. PDF requires an output path because its content is binary.
-- `scanner/filesystem.py` validates that the path exists and is a directory, recursively enumerates files in stable sorted order, and collects extension and byte size. It does not read file content.
+- `src/dataset_doctor/commands/analyze.py` owns the user-facing options and coordinates the complete run. It supports console, JSON, HTML, and PDF; sampling; `--exclude` patterns; file output; and `--fail-on none|warning|critical`. PDF requires an output path because its content is binary.
+- `scanner/filesystem.py` validates that the path exists and is a directory, recursively enumerates files in stable sorted order, applies the exclude patterns, and collects extension and byte size. It does not read file content. Excluded paths are retained with the pattern that matched them, so the report can state its own scope.
+- `scanner/excludes.py` defines the pattern language: `*` stays within one path component, `**` crosses components, a pattern without `/` is tried against every component, and a path pattern matches any prefix (excluding a folder excludes its subtree). Matching is case-sensitive on every platform.
 
 ### Analyzers and registry
 
@@ -150,7 +153,7 @@ Analyzer responsibilities:
 ### Models
 
 - `models/file.py`: `FileInfo(path, extension, size)`; extension is lowercase and includes the dot, or empty for extensionless files.
-- `models/dataset.py`: `DatasetInfo(path, files)` plus derived `total_files`, `total_size`, and per-extension count/size breakdown.
+- `models/dataset.py`: `DatasetInfo(path, files, excluded, exclude_patterns)` plus derived `total_files`, `total_size`, per-extension count/size breakdown, `excluded_count`, `files_on_disk` and `unmatched_patterns`. `ExcludedFile` pairs a removed path with the pattern that matched it.
 - `models/analysis.py`: `AnalysisResult` and `ScanResults`, the ordered file/result pairs used by quality evaluation and report construction.
 - `models/quality.py`: severity/category enums, evidence-bearing immutable `QualityFinding`, and `QualityReport` lookups/counts/severity gate helpers.
 
@@ -172,8 +175,8 @@ Checks consume `DatasetInfo` and `ScanResults`; they do not parse files. A new c
 
 ### Reports
 
-- `reports/model.py` defines the canonical immutable `DatasetReport` and nested summary/composition/file/statistics/recommendation models. `REPORT_VERSION` tracks the report contract.
-- `reports/builder.py` joins scanned files to analyses and findings and computes summary counts, composition ordering, category/severity counts, analyzed share, largest files, recommendations, and dataset display name.
+- `reports/model.py` defines the canonical immutable `DatasetReport` and nested summary/composition/file/statistics/recommendation models, including exclusion scope (`exclude_patterns`, `excluded_examples`, `unmatched_patterns`). `REPORT_VERSION` tracks the report contract.
+- `reports/builder.py` joins scanned files to analyses and findings and computes summary counts, composition ordering, category/severity counts, analyzed share, largest files, excluded counts and examples, recommendations, and dataset display name.
 - `reports/recommendations.py` maps structured evidence to deterministic, rule-based actions. It does not create new findings or alter data.
 - `reports/console.py` renders the top-level summary, composition, findings, each file's measurements/notes, recommendations, and footer using Rich.
 - `reports/json.py` converts the report to a plain dictionary and pretty JSON document for programmatic use.

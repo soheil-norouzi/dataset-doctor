@@ -32,6 +32,15 @@ def build_document(report: DatasetReport) -> dict[str, Any]:
             "analyzed": report.summary.analyzed,
             "failed": report.summary.failed,
             "unsupported": report.summary.unsupported,
+            # Exclusion is scope, not quality: `files + excluded` is the folder.
+            "excluded": report.summary.excluded,
+            "files_on_disk": report.summary.files_on_disk,
+            "exclude_patterns": list(report.exclude_patterns),
+            "unmatched_patterns": list(report.unmatched_patterns),
+            "excluded_examples": [
+                {"path": str(item.path), "pattern": item.pattern}
+                for item in report.excluded_examples
+            ],
             "extensions": {
                 # Files without an extension are grouped under "(none)".
                 row.extension: {

@@ -51,9 +51,44 @@ Options for `analyze`:
 | Option | Description |
 | --- | --- |
 | `--sample-size N` | Inspect at most `N` rows/values per file (default `1000`, `0` = everything) |
+| `--exclude GLOB` | Skip files matching a pattern; repeat for several patterns (see below) |
 | `--format console\|json\|html\|pdf` | Report format: human readable output, machine readable JSON, a self-contained HTML page, or a printable PDF (PDF needs `--output`) |
 | `--output PATH` | Write the report to a file instead of printing it |
 | `--fail-on none\|warning\|critical` | Exit with status `1` when findings reach that severity (for CI) |
+
+### Leaving files out
+
+Real datasets arrive with files that are not data: `.DS_Store`, `__pycache__`, training checkpoints,
+raw exports, temporary copies. `--exclude` drops them before analysis, and the report still states
+how many files it removed and which pattern matched.
+
+```bash
+dataset-doctor analyze ./dataset -x '.DS_Store' -x '__pycache__' -x '*.tmp'
+dataset-doctor analyze ./dataset --exclude 'raw/**'
+```
+
+Patterns are matched against the path **relative to the dataset root**, using `/`:
+
+| Pattern | Removes |
+| --- | --- |
+| `*.tmp` | every `.tmp` file, at any depth |
+| `__pycache__` | every `__pycache__` folder, at any depth |
+| `raw/*.csv` | CSV files directly inside `raw/`, but not in `raw/2024/` |
+| `raw/**` | everything below `raw/` |
+| `**/*.bak` | every `.bak` file, at any depth |
+
+- `*` stays inside one folder name; `**` crosses folders.
+- A pattern without `/` is also tried against every file and folder name, which is why `__pycache__`
+  works at any depth.
+- Excluding a folder excludes everything below it.
+- Matching is case-sensitive on every platform, so a report made on Linux reproduces on Windows.
+
+A pattern that removes nothing is called out in the report rather than ignored: it usually means
+the pattern is too narrow (`raw/*` does not reach `raw/2024/`) or misspelled.
+
+Exclusion is never silent: the summary shows an `Excluded` row and the total number of files on
+disk, and the JSON document carries `exclude_patterns`, `unmatched_patterns` and
+`excluded_examples`.
 
 ### Example
 

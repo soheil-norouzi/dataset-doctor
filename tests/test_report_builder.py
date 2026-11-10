@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from dataset_doctor.models.analysis import AnalysisResult
-from dataset_doctor.models.dataset import DatasetInfo
+from dataset_doctor.models.dataset import DatasetInfo, ExcludedFile
 from dataset_doctor.models.file import FileInfo
 from dataset_doctor.models.quality import Category, QualityFinding, QualityReport, Severity
 from dataset_doctor.reports.builder import ReportBuilder, build_report
@@ -293,3 +293,62 @@ def test_build_report_helper_matches_the_builder():
     )
 
     assert helper == build(dataset_of(*files), [(files[0], csv_analysis())])
+
+
+def test_builder_reports_excluded_files_outside_the_dataset_count():
+    """`files` describes the dataset; `files + excluded` describes the folder."""
+    included = make_file("a.csv")
+    dataset = DatasetInfo(
+        path=Path("dataset"),
+        files=[included],
+        excluded=[
+            ExcludedFile(Path("dataset/.DS_Store"), ".DS_Store"),
+            ExcludedFile(Path("dataset/logs/run.txt"), "logs"),
+        ],
+        exclude_patterns=(".DS_Store", "logs"),
+    )
+
+    report = build(dataset, [(included, csv_analysis())])
+
+    assert report.summary.files == 1
+    assert report.summary.excluded == 2
+    assert report.summary.files_on_disk == 3
+    assert report.exclude_patterns == (".DS_Store", "logs")
+    assert report.unmatched_patterns == ()
+
+
+def test_builder_reports_patterns_that_removed_nothing():
+    included = make_file("a.csv")
+    dataset = DatasetInfo(
+        path=Path("dataset"),
+        files=[included],
+        exclude_patterns=("raw/*",),
+    )
+
+    report = build(dataset, [(included, csv_analysis())])
+
+    assert report.summary.excluded == 0
+    assert report.unmatched_patterns == ("raw/*",)
+
+
+def test_builder_caps_the_excluded_examples_but_not_the_count():
+    included = make_file("a.csv")
+    excluded = [ExcludedFile(Path(f"dataset/junk{index}.tmp"), "*.tmp") for index in range(7)]
+    dataset = DatasetInfo(
+        path=Path("dataset"),
+        files=[included],
+        excluded=excluded,
+        exclude_patterns=("*.tmp",),
+    )
+
+    report = build(dataset, [(included, csv_analysis())])
+
+    assert report.summary.excluded == 7
+    assert len(report.excluded_examples) == 5
+    assert [item.path.name for item in report.excluded_examples] == [
+        "junk0.tmp",
+        "junk1.tmp",
+        "junk2.tmp",
+        "junk3.tmp",
+        "junk4.tmp",
+    ]

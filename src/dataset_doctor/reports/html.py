@@ -150,14 +150,19 @@ def _summary(report: DatasetReport) -> str:
     summary = report.summary
     coverage = report.statistics.analyzed_share_pct
 
-    rows = [
-        ("Files", f"{summary.files:,}"),
-        ("Total size", humanize.naturalsize(summary.size_bytes, binary=True)),
-        ("Analyzed", f"{summary.analyzed:,} ({coverage}% of the dataset)"),
-        ("Failed to analyze", f"{summary.failed:,}"),
-        ("Unsupported type", f"{summary.unsupported:,}"),
-        ("File types", f"{report.statistics.format_count:,}"),
-    ]
+    rows = [("Files", f"{summary.files:,}")]
+    if summary.excluded:
+        rows.append(("Excluded by pattern", f"{summary.excluded:,}"))
+        rows.append(("Files on disk", f"{summary.files_on_disk:,}"))
+    rows.extend(
+        [
+            ("Total size", humanize.naturalsize(summary.size_bytes, binary=True)),
+            ("Analyzed", f"{summary.analyzed:,} ({coverage}% of the dataset)"),
+            ("Failed to analyze", f"{summary.failed:,}"),
+            ("Unsupported type", f"{summary.unsupported:,}"),
+            ("File types", f"{report.statistics.format_count:,}"),
+        ]
+    )
     body = "".join(
         f'<tr><th>{_e(label)}</th><td class="num">{_e(value)}</td></tr>' for label, value in rows
     )
@@ -169,8 +174,55 @@ def _summary(report: DatasetReport) -> str:
         "<table><caption>Run overview</caption><tbody>"
         f"{body}"
         "</tbody></table>"
+        f"{_exclusion_note(report)}"
         "</section>"
     )
+
+
+def _exclusion_note(report: DatasetReport) -> str:
+    """
+    State the filter that produced this report.
+
+    A page that describes 5 of 86 files without saying so is misleading even if
+    every number on it is right, so the patterns and a few removed paths sit
+    directly under the totals.
+    """
+    if not report.exclude_patterns:
+        return ""
+
+    parts: list[str] = []
+
+    if report.summary.excluded:
+        patterns = ", ".join(f"<code>{_e(pattern)}</code>" for pattern in report.exclude_patterns)
+        parts.append(
+            f'<p class="note">Applied <code>--exclude</code> pattern(s): {patterns}. '
+            "The totals above describe the dataset after exclusion; "
+            "Files on disk counts the whole folder.</p>"
+        )
+
+        if report.excluded_examples:
+            names = ", ".join(
+                _e(_relative(item.path, report.path)) for item in report.excluded_examples
+            )
+            omitted = report.summary.excluded - len(report.excluded_examples)
+            more = f" and {omitted:,} more" if omitted > 0 else ""
+            parts.append(
+                f'<p class="note">Examples of excluded paths: <code>{names}</code>{more}.</p>'
+            )
+
+    if report.unmatched_patterns:
+        missing = ", ".join(f"<code>{_e(pattern)}</code>" for pattern in report.unmatched_patterns)
+        parts.append(f'<p class="note">Pattern(s) matching no files: {missing}.</p>')
+
+    return "".join(parts)
+
+
+def _relative(path, root) -> str:
+    """A path as an exclude pattern would write it."""
+    try:
+        return path.relative_to(root).as_posix()
+    except ValueError:  # defensive: an excluded path is always below the root
+        return path.as_posix()
 
 
 def _status_banner(report: DatasetReport) -> str:

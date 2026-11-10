@@ -23,6 +23,7 @@ from datetime import datetime
 from pathlib import Path
 
 from dataset_doctor.models.analysis import AnalysisResult
+from dataset_doctor.models.dataset import ExcludedFile
 from dataset_doctor.models.file import FileInfo
 from dataset_doctor.models.quality import QualityFinding, QualityReport, Severity
 
@@ -49,6 +50,10 @@ class ReportSummary:
     an analyzer tried and could not read, and ``unsupported`` counts files no
     analyzer claims. The three add up to ``files``, which is what makes the
     coverage statement in the report verifiable.
+
+    ``excluded`` counts files the user's ``--exclude`` patterns removed. They are
+    not part of ``files``, so ``files + excluded`` is every file in the folder:
+    a reader can always tell the dataset described from the folder on disk.
     """
 
     files: int
@@ -56,11 +61,17 @@ class ReportSummary:
     failed: int
     unsupported: int
     size_bytes: int
+    excluded: int = 0
 
     @property
     def usable(self) -> int:
         """Files that actually contributed measurements to this report."""
         return self.analyzed
+
+    @property
+    def files_on_disk(self) -> int:
+        """Every file in the folder, including the ones the patterns removed."""
+        return self.files + self.excluded
 
 
 @dataclass(frozen=True)
@@ -151,6 +162,10 @@ class DatasetReport:
     ``quality`` is reused rather than flattened: the findings, their ordering
     and their evidence are already a well-tested model, and copying them into a
     second structure would create two sources of truth for one fact.
+
+    ``exclude_patterns`` and ``excluded_examples`` carry the user's own filter
+    into the report. Without them a report would describe a subset of the folder
+    and leave the reader to assume it was the whole dataset.
     """
 
     name: str
@@ -164,6 +179,9 @@ class DatasetReport:
     files: tuple[FileReport, ...]
     recommendations: tuple[Recommendation, ...]
     statistics: ReportStatistics
+    exclude_patterns: tuple[str, ...] = ()
+    excluded_examples: tuple[ExcludedFile, ...] = ()
+    unmatched_patterns: tuple[str, ...] = ()
 
     # -- convenience accessors, so renderers never re-derive structure --------
 

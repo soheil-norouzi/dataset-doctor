@@ -23,6 +23,36 @@ def report_for(path):
     return build_report(dataset, results, evaluate(dataset, results))
 
 
+def report_for_excluded(path, patterns):
+    """A report for a directory scanned with ``--exclude`` patterns."""
+    dataset = scan_dataset(path, exclude=patterns)
+    results = [(file, analyze_file(file.path)) for file in dataset.files]
+    return build_report(dataset, results, evaluate(dataset, results))
+
+
+def test_html_report_states_the_exclusion(tmp_path):
+    """The page must not describe 5 of 86 files as if it were the whole folder."""
+    (tmp_path / "keep.csv").write_text("a\n1\n", encoding="utf-8")
+    (tmp_path / "junk.tmp").write_text("x", encoding="utf-8")
+
+    page = render_html_report(report_for_excluded(tmp_path, ["*.tmp"]))
+
+    assert "Excluded by pattern" in page
+    assert "Files on disk" in page
+    assert "*.tmp" in page
+    assert "junk.tmp" in page
+
+
+def test_html_report_calls_out_a_pattern_that_matched_nothing(tmp_path):
+    (tmp_path / "keep.csv").write_text("a\n1\n", encoding="utf-8")
+
+    page = render_html_report(report_for_excluded(tmp_path, ["raw/*"]))
+
+    assert "Pattern(s) matching no files" in page
+    assert "raw/*" in page
+    assert "Excluded by pattern" not in page
+
+
 def test_html_report_is_a_complete_document(sample_dataset):
     page = render_html_report(report_for(sample_dataset))
 

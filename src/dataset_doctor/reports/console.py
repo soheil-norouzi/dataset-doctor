@@ -12,11 +12,13 @@ the same run.
 """
 
 from datetime import datetime
+from pathlib import Path
 from typing import Callable
 
 import humanize
 from rich import box
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
@@ -90,10 +92,51 @@ def print_dataset_summary(console: Console, report: DatasetReport) -> None:
         rows.add_row("Unsupported", f"[yellow]{summary.unsupported:,}[/yellow]")
     if summary.failed:
         rows.add_row("Failed", f"[red]{summary.failed:,}[/red]")
+    if summary.excluded:
+        rows.add_row("Excluded", f"[yellow]{summary.excluded:,}[/yellow] [dim]by --exclude[/dim]")
     console.print(rows)
+
+    if report.exclude_patterns:
+        print_exclusions(console, report)
 
     if report.composition:
         print_composition(console, report)
+
+
+def print_exclusions(console: Console, report: DatasetReport) -> None:
+    """
+    Name the patterns that reduced the scan, and a few of the files they removed.
+
+    A count alone would leave the reader unable to tell a deliberate filter from
+    an over-broad pattern that swallowed the labels file. The patterns and a few
+    example paths make the exclusion checkable at a glance. A pattern that
+    matched nothing is called out separately: it usually means the pattern was
+    too narrow (``raw/*`` does not reach ``raw/2024/``) or misspelled.
+    """
+    if report.summary.excluded:
+        patterns = ", ".join(escape(pattern) for pattern in report.exclude_patterns)
+        console.print(f"  [dim]excluded by --exclude: {patterns}[/dim]")
+
+        examples = ", ".join(
+            escape(_relative(item.path, report.path)) for item in report.excluded_examples
+        )
+        if examples:
+            omitted = report.summary.excluded - len(report.excluded_examples)
+            if omitted > 0:
+                examples += f", and {omitted:,} more"
+            console.print(f"  [dim]  e.g. {examples}[/dim]")
+
+    if report.unmatched_patterns:
+        missing = ", ".join(escape(pattern) for pattern in report.unmatched_patterns)
+        console.print(f"  [yellow]note[/yellow] [dim]matched no files: {missing}[/dim]")
+
+
+def _relative(path: Path, root: Path) -> str:
+    """A path as it is written in an exclude pattern, with forward slashes."""
+    try:
+        return path.relative_to(root).as_posix()
+    except ValueError:  # defensive: an excluded path is always below the root
+        return path.as_posix()
 
 
 def print_composition(console: Console, report: DatasetReport) -> None:
@@ -459,10 +502,11 @@ def print_summary_footer(console: Console, report: DatasetReport) -> None:
     summary = report.summary
     counts = report.severity_counts
 
+    excluded = f" {summary.excluded:,} excluded," if summary.excluded else ""
     console.print()
     console.print(
-        f"[dim]{summary.failed:,} file(s) failed, {summary.unsupported:,} unsupported, "
-        f"{counts['critical']:,} critical / {counts['warning']:,} warning / "
+        f"[dim]{summary.failed:,} file(s) failed, {summary.unsupported:,} unsupported,"
+        f"{excluded} {counts['critical']:,} critical / {counts['warning']:,} warning / "
         f"{counts['info']:,} info observation(s)[/dim]"
     )
 
