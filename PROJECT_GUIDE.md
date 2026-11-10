@@ -30,8 +30,13 @@ Key contracts:
 
 ```text
 dataset-doctor/
+├── .github/
+│   └── workflows/
+│       └── ci.yml                   # lint, test matrix (3.12/3.13), build + wheel smoke test
 ├── .gitignore
 ├── .python-version
+├── CONTRIBUTORS.md                  # project maintainer and contributors
+├── LICENSE                          # MIT
 ├── README.md
 ├── PROJECT_GUIDE.md                 # this contributor/AI orientation guide
 ├── pyproject.toml                   # package metadata, dependencies, CLI entry point, dev config
@@ -219,14 +224,15 @@ Put derived aggregates in `reports/builder.py`/`reports/model.py`, then update e
 
 ## Current scope and known limitations
 
-The README describes the current working feature set as scanning; CSV/JSON/image/NumPy analysis; six quality checks; console, JSON, HTML, and PDF reporting; and a CI severity gate. Not implemented according to the README: additional formats such as Parquet/HDF5/NIfTI/EDF, byte-level duplicate-file detection, label/class balance checks, generated dataset documentation, domain profiles, user-supplied threshold configuration, CI setup, and PyPI publication. The README says no project license has been chosen.
+The README describes the current working feature set as scanning; CSV/JSON/image/NumPy analysis; six quality checks; console, JSON, HTML, and PDF reporting; and a CI severity gate. Not implemented according to the README: additional formats such as Parquet/HDF5/NIfTI/EDF, byte-level duplicate-file detection, label/class balance checks, generated dataset documentation, domain profiles, and user-supplied threshold configuration. The README records the MIT license and the GitHub Actions workflow in `.github/workflows/ci.yml`. PyPI publication has not been prepared yet.
 
 ## Documentation drift and review notes
 
 - The README's architecture diagram predates the report builder/recommendation layer and describes reports as console/JSON only. The implementation and CLI currently include HTML and PDF as well.
 - The README's older directory sketch omits `reports/model.py`, `reports/recommendations.py`, `_helpers.py` modules, and some package `__init__.py` files. This guide's tree reflects the checked-in files.
 - `uv.lock` is a large generated dependency lockfile; `pyproject.toml` is the source of dependency and tool configuration.
-- No CI workflow, packaging/publishing workflow, or license file appears in the checked-in file inventory.
+- The GitHub Actions workflow runs lint, the test matrix, and a build job that smoke-tests the installed wheel; it does not publish anywhere.
+- `LICENSE` is MIT, declared in `pyproject.toml` as a PEP 639 license expression, and shipped inside both the wheel and the sdist.
 - Sample `test_dataset/image.png` is deliberately invalid while `real_image.png` is the valid image example. This demonstrates per-file failure capture.
 
 ## Suggested first files when continuing work

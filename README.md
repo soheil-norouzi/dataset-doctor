@@ -1,5 +1,9 @@
 # Dataset Doctor
 
+[![CI](https://github.com/soheil-norouzi/dataset-doctor/actions/workflows/ci.yml/badge.svg)](https://github.com/soheil-norouzi/dataset-doctor/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/soheil-norouzi/dataset-doctor/blob/main/LICENSE)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
+
 **A command-line tool that tells you what is actually inside a dataset.**
 
 Dataset Doctor walks a dataset directory, recognizes the file formats it finds, and reports what each
@@ -303,5 +307,6 @@ explain numbers this tool measured.
 
 ## License
 
-No license has been chosen yet. Until one is added, all rights are reserved.
+Released under the [MIT License](LICENSE). You may use, modify and redistribute the code, including
+commercially, provided the copyright notice and permission notice are kept.
 
