@@ -68,9 +68,7 @@ def test_json_report_marks_unsupported_files_as_null(sample_dataset):
 
 
 def test_json_report_keeps_analysis_details_plain(sample_dataset):
-    (row,) = [
-        entry for entry in build(sample_dataset)["files"] if entry["name"] == "data.csv"
-    ]
+    (row,) = [entry for entry in build(sample_dataset)["files"] if entry["name"] == "data.csv"]
 
     assert row["analysis"]["details"]["column_count"] == 2
     assert isinstance(row["analysis"]["details"]["missing_pct"], float)
@@ -244,4 +242,6 @@ def test_json_report_lists_rule_based_recommendations(sample_dataset):
 
     assert any("README" in action for action in actions)
     assert "metadata" in checks
-    assert all(item["severity"] in {"info", "warning", "critical"} for item in document["recommendations"])
+    assert all(
+        item["severity"] in {"info", "warning", "critical"} for item in document["recommendations"]
+    )

@@ -179,9 +179,7 @@ def _statistics(
         category_counts=categories,
         analyzed_share_pct=_share_pct(summary.analyzed, summary.files),
         format_count=len(dataset.format_breakdown),
-        largest_files=tuple(
-            (file.path, file.size) for file in largest[:MAX_LARGEST_FILES]
-        ),
+        largest_files=tuple((file.path, file.size) for file in largest[:MAX_LARGEST_FILES]),
     )
 
 

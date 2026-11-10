@@ -164,6 +164,8 @@ def print_important_findings(console: Console, report: DatasetReport) -> None:
 
     if omitted:
         console.print(f"  [dim]{omitted:,} further observation(s) are not listed here[/dim]")
+
+
 def print_generic_report(console: Console, details: dict) -> None:
     """Fallback renderer for a file type without a dedicated one."""
     for key, value in details.items():
@@ -378,7 +380,6 @@ def _counters(info: dict) -> list[tuple[str, int]]:
         ("Empty values", "empty_count"),
     )
     return [(label, info[key]) for label, key in labels if isinstance(info.get(key), int)]
-
 
 
 def print_file_report(console: Console, entry: FileReport) -> None:

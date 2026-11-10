@@ -190,8 +190,7 @@ RULES: tuple[Rule, ...] = (
     Rule(
         action="Check the mixed colour modes and convert to a single one",
         rationale=(
-            "mixed modes change the channel count between images, which most models do "
-            "not expect"
+            "mixed modes change the channel count between images, which most models do not expect"
         ),
         check="image_consistency",
         evidence=("modes",),
