@@ -22,7 +22,12 @@ from dataset_doctor.models.quality import (
 )
 from dataset_doctor.quality.base import QualityCheck
 from dataset_doctor.quality.checks import default_checks
-from dataset_doctor.quality.config import DEFAULT_THRESHOLDS, QualityThresholds
+from dataset_doctor.quality.config import (
+    DEFAULT_THRESHOLDS,
+    ConfigError,
+    QualityThresholds,
+    load_thresholds,
+)
 from dataset_doctor.quality.engine import QualityEngine
 
 
@@ -39,6 +44,7 @@ __all__ = [
     "DEFAULT_THRESHOLDS",
     "SEVERITY_ORDER",
     "Category",
+    "ConfigError",
     "QualityCheck",
     "QualityEngine",
     "QualityFinding",
@@ -48,4 +54,5 @@ __all__ = [
     "Severity",
     "default_checks",
     "evaluate",
+    "load_thresholds",
 ]

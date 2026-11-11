@@ -163,9 +163,11 @@ class DatasetReport:
     and their evidence are already a well-tested model, and copying them into a
     second structure would create two sources of truth for one fact.
 
-    ``exclude_patterns`` and ``excluded_examples`` carry the user's own filter
-    into the report. Without them a report would describe a subset of the folder
-    and leave the reader to assume it was the whole dataset.
+    The ``exclude_patterns`` and ``excluded_examples`` fields carry the user's
+    own filter into the report; ``thresholds`` records the effective quality
+    limits. Without them a report would describe a subset of the folder and a
+    particular set of rules while leaving the reader to assume both were the
+    defaults.
     """
 
     name: str
@@ -182,6 +184,8 @@ class DatasetReport:
     exclude_patterns: tuple[str, ...] = ()
     excluded_examples: tuple[ExcludedFile, ...] = ()
     unmatched_patterns: tuple[str, ...] = ()
+    thresholds: tuple[tuple[str, float], ...] = ()
+    thresholds_source: str | None = None
 
     # -- convenience accessors, so renderers never re-derive structure --------
 

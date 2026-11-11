@@ -1,10 +1,11 @@
 import json
+from dataclasses import fields
 from datetime import datetime
 
 from rich.console import Console
 
 from dataset_doctor.analyzers import analyze_file
-from dataset_doctor.quality import evaluate
+from dataset_doctor.quality import DEFAULT_THRESHOLDS, QualityThresholds, evaluate
 from dataset_doctor.reports.builder import build_report
 from dataset_doctor.reports.console import (
     print_dataset_summary,
@@ -292,3 +293,58 @@ def test_json_report_lists_rule_based_recommendations(sample_dataset):
     assert all(
         item["severity"] in {"info", "warning", "critical"} for item in document["recommendations"]
     )
+
+
+def report_with_thresholds(path, thresholds, source):
+    """A report built with an explicit threshold set and provenance."""
+    dataset = scan_dataset(path)
+    results = analyze_all(dataset)
+    return build_report(
+        dataset,
+        results,
+        evaluate(dataset, results, thresholds),
+        thresholds=thresholds,
+        thresholds_source=source,
+    )
+
+
+def test_json_report_records_the_effective_thresholds(sample_dataset):
+    """The document quotes the values, not only the file name they came from."""
+    thresholds = build(sample_dataset)["thresholds"]
+
+    assert thresholds["source"] is None
+    assert thresholds["values"] == {
+        field.name: getattr(DEFAULT_THRESHOLDS, field.name) for field in fields(QualityThresholds)
+    }
+
+
+def test_json_report_records_a_config_file_and_its_overrides(sample_dataset):
+    report = report_with_thresholds(
+        sample_dataset,
+        QualityThresholds(missing_pct_warning=2.5),
+        "configs/thresholds.toml",
+    )
+
+    thresholds = build_document(report)["thresholds"]
+    assert thresholds["source"] == "configs/thresholds.toml"
+    assert thresholds["values"]["missing_pct_warning"] == 2.5
+    assert thresholds["values"]["missing_pct_critical"] == DEFAULT_THRESHOLDS.missing_pct_critical
+
+
+def test_console_header_names_the_default_thresholds(sample_dataset):
+    console = Console(width=200, record=True)
+
+    print_report(console, report_for(sample_dataset))
+
+    assert "thresholds: defaults" in console.export_text()
+
+
+def test_console_header_names_the_config_file(sample_dataset):
+    report = report_with_thresholds(
+        sample_dataset, QualityThresholds(max_named_files=3), "configs/thresholds.toml"
+    )
+    console = Console(width=200, record=True)
+
+    print_report(console, report)
+
+    assert "thresholds: configs/thresholds.toml" in console.export_text()

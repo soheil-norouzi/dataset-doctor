@@ -200,3 +200,73 @@ def test_exclusions_are_respected_by_the_fail_on_gate(sample_dataset):
 
     assert before.exit_code == 1
     assert after.exit_code == 0
+
+
+def write_thresholds(tmp_path, text):
+    path = tmp_path / "thresholds.toml"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_config_overrides_which_findings_are_reported(tmp_path):
+    dataset = tmp_path / "data"
+    dataset.mkdir()
+    # Column "a" is 33% empty: a warning under the default 10% threshold.
+    (dataset / "data.csv").write_text("a,b\n1,2\n,2\n1,2\n", encoding="utf-8")
+    config = write_thresholds(tmp_path, "[thresholds]\nmissing_pct_warning = 40\n")
+
+    default_run = runner.invoke(app, ["analyze", str(dataset), "--format", "json"])
+    configured_run = runner.invoke(
+        app, ["analyze", str(dataset), "--config", str(config), "--format", "json"]
+    )
+
+    default_counts = json.loads(default_run.stdout)["quality"]["counts"]
+    configured_counts = json.loads(configured_run.stdout)["quality"]["counts"]
+    assert default_counts["warning"] == 1
+    assert configured_counts["warning"] == 0
+
+
+def test_config_is_recorded_in_the_report(tmp_path, sample_dataset):
+    config = write_thresholds(tmp_path, "[thresholds]\nmax_named_files = 1\n")
+
+    result = runner.invoke(
+        app, ["analyze", str(sample_dataset), "--config", str(config), "--format", "json"]
+    )
+
+    thresholds = json.loads(result.stdout)["thresholds"]
+    assert thresholds["source"] == str(config)
+    assert thresholds["values"]["max_named_files"] == 1
+    # Values that were not overridden are still recorded, so the report stands alone.
+    assert thresholds["values"]["missing_pct_warning"] == 10.0
+
+
+def test_console_says_which_thresholds_produced_the_report(sample_dataset, tmp_path):
+    config = write_thresholds(tmp_path, "[thresholds]\nmissing_pct_warning = 40\n")
+
+    default_run = runner.invoke(app, ["analyze", str(sample_dataset)])
+    configured_run = runner.invoke(app, ["analyze", str(sample_dataset), "-c", str(config)])
+
+    assert "thresholds: defaults" in default_run.stdout
+    # The line is wrapped at the terminal width, so assert on the file name;
+    # test_reports.py checks the full provenance line at a fixed width.
+    assert "thresholds: " in configured_run.stdout
+    assert config.name in configured_run.stdout
+
+
+def test_an_unknown_threshold_key_is_a_clear_error(tmp_path, sample_dataset):
+    config = write_thresholds(tmp_path, "[thresholds]\nmissing_warning = 5\n")
+
+    result = runner.invoke(app, ["analyze", str(sample_dataset), "--config", str(config)])
+
+    assert result.exit_code == 1
+    assert "unknown threshold" in result.stdout
+    assert "missing_pct_warning" in result.stdout
+
+
+def test_a_missing_config_file_is_a_clear_error(tmp_path, sample_dataset):
+    result = runner.invoke(
+        app, ["analyze", str(sample_dataset), "--config", str(tmp_path / "absent.toml")]
+    )
+
+    assert result.exit_code == 1
+    assert "could not read" in result.stdout

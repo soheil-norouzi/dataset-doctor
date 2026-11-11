@@ -9,7 +9,7 @@ says the same things the JSON document says. They deliberately do not test CSS.
 from html import escape
 
 from dataset_doctor.analyzers import analyze_file
-from dataset_doctor.quality import evaluate
+from dataset_doctor.quality import QualityThresholds, evaluate
 from dataset_doctor.reports.builder import build_report
 from dataset_doctor.reports.html import render_html_report
 from dataset_doctor.reports.json import build_document
@@ -195,3 +195,33 @@ def test_html_report_prints_a_printable_stylesheet(sample_dataset):
 
     assert "@media print" in page
     assert "@page" not in page  # margins stay with the browser, not with us
+
+
+def report_with_thresholds(path, thresholds, source):
+    """A report built with an explicit threshold set and provenance."""
+    dataset = scan_dataset(path)
+    results = [(file, analyze_file(file.path)) for file in dataset.files]
+    return build_report(
+        dataset,
+        results,
+        evaluate(dataset, results, thresholds),
+        thresholds=thresholds,
+        thresholds_source=source,
+    )
+
+
+def test_html_report_states_the_default_thresholds(sample_dataset):
+    page = render_html_report(report_for(sample_dataset))
+
+    assert "Thresholds" in page
+    assert "defaults" in page
+
+
+def test_html_report_states_the_config_file(sample_dataset):
+    report = report_with_thresholds(
+        sample_dataset, QualityThresholds(max_named_files=3), "configs/thresholds.toml"
+    )
+
+    page = render_html_report(report)
+
+    assert "configs/thresholds.toml" in page

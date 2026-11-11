@@ -50,6 +50,13 @@ def build_document(report: DatasetReport) -> dict[str, Any]:
                 for row in report.composition
             },
         },
+        # Provenance: which file, if any, overrode the defaults, and the values
+        # that actually produced the findings. A report must stay interpretable
+        # after the config file it was made with is gone.
+        "thresholds": {
+            "source": report.thresholds_source,
+            "values": dict(report.thresholds),
+        },
         # Every finding - dataset level and per file - in report order. The
         # per-file lists below are a convenience subset of this one.
         "quality": report.quality.to_dict(),

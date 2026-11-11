@@ -10,6 +10,7 @@ starts as a disagreement between two aggregates.
 The builder reads models only, so no test needs a file on disk.
 """
 
+from dataclasses import fields
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from dataset_doctor.models.analysis import AnalysisResult
 from dataset_doctor.models.dataset import DatasetInfo, ExcludedFile
 from dataset_doctor.models.file import FileInfo
 from dataset_doctor.models.quality import Category, QualityFinding, QualityReport, Severity
+from dataset_doctor.quality.config import DEFAULT_THRESHOLDS, QualityThresholds
 from dataset_doctor.reports.builder import ReportBuilder, build_report
 from dataset_doctor.reports.model import REPORT_VERSION, Recommendation
 
@@ -352,3 +354,45 @@ def test_builder_caps_the_excluded_examples_but_not_the_count():
         "junk3.tmp",
         "junk4.tmp",
     ]
+
+
+def test_builder_records_the_default_thresholds():
+    """A report must be interpretable without the config file it came from."""
+    files = (make_file("a.csv"),)
+
+    report = build(dataset_of(*files), [(files[0], csv_analysis())])
+
+    assert report.thresholds_source is None
+    assert dict(report.thresholds) == {
+        field.name: getattr(DEFAULT_THRESHOLDS, field.name) for field in fields(QualityThresholds)
+    }
+
+
+def test_builder_keeps_thresholds_in_declaration_order():
+    """Stable order makes two reports comparable line by line."""
+    files = (make_file("a.csv"),)
+
+    report = build(dataset_of(*files), [(files[0], csv_analysis())])
+
+    assert [name for name, _ in report.thresholds] == [
+        field.name for field in fields(QualityThresholds)
+    ]
+
+
+def test_builder_records_overridden_thresholds_and_their_source():
+    files = (make_file("a.csv"),)
+    thresholds = QualityThresholds(missing_pct_warning=2.5, max_named_files=3)
+
+    report = ReportBuilder(
+        generated_at=FIXED,
+        tool_version="9.9.9",
+        thresholds=thresholds,
+        thresholds_source="configs/thresholds.toml",
+    ).build(dataset_of(*files), [(files[0], csv_analysis())], QualityReport())
+
+    values = dict(report.thresholds)
+    assert report.thresholds_source == "configs/thresholds.toml"
+    assert values["missing_pct_warning"] == 2.5
+    assert values["max_named_files"] == 3
+    # Keys the file did not mention still carry their effective default.
+    assert values["duplicate_pct_warning"] == DEFAULT_THRESHOLDS.duplicate_pct_warning

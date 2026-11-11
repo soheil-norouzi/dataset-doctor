@@ -7,10 +7,62 @@ draws, instead of hiding 10% in one analyzer and 20% in another. Checks never
 hardcode their own limits.
 
 Percentages are 0-100 and are compared with ``>=`` against what the analyzers
-measured.
+measured. Shares (``min_analyzable_share``, ``image_dominant_share``) are in
+``(0, 1]``. The unit is visible in each field name; the configuration file uses
+the field names unchanged, so there is nothing to translate and nothing to
+guess.
+
+A ``--config`` file is TOML with one ``[thresholds]`` table::
+
+    [thresholds]
+    missing_pct_warning = 5
+    missing_pct_critical = 40
+
+Keys that do not exist are rejected rather than ignored: a typo must not
+silently leave a threshold at its default while the reader believes otherwise.
 """
 
-from dataclasses import dataclass
+import tomllib
+from dataclasses import dataclass, fields
+from pathlib import Path
+from typing import Any, Mapping
+
+#: The only table a thresholds file may contain.
+CONFIG_SECTION = "thresholds"
+
+#: Fields measured in percentages (0-100).
+_PERCENT_FIELDS = frozenset(
+    {
+        "missing_pct_warning",
+        "missing_pct_critical",
+        "duplicate_pct_warning",
+        "duplicate_pct_critical",
+    }
+)
+
+#: Fields measured in whole numbers.
+_COUNT_FIELDS = frozenset(
+    {
+        "max_missing_columns",
+        "min_image_pixels",
+        "documentation_min_files",
+        "coverage_min_files",
+        "max_named_files",
+    }
+)
+
+#: Fields measured as a share (0-1, exclusive of 0).
+_SHARE_FIELDS = frozenset({"image_dominant_share", "min_analyzable_share"})
+
+
+class ConfigError(ValueError):
+    """
+    A thresholds file that cannot be used.
+
+    The message names the file and the offending key, because the caller turns
+    it into a one-line CLI error: a configuration mistake should be as easy to
+    fix as a misspelled option.
+    """
 
 
 @dataclass(frozen=True)
@@ -59,7 +111,7 @@ class QualityThresholds:
     max_named_files: int = 10
 
     def __post_init__(self) -> None:
-        """Fail loudly on an inverted threshold instead of reporting nonsense."""
+        """Fail loudly on nonsense instead of reporting it as a finding."""
         for warning, critical in (
             (self.missing_pct_warning, self.missing_pct_critical),
             (self.duplicate_pct_warning, self.duplicate_pct_critical),
@@ -68,13 +120,90 @@ class QualityThresholds:
                 raise ValueError(
                     f"warning threshold ({warning}) must not exceed critical ({critical})"
                 )
-        for name, share in (
-            ("min_analyzable_share", self.min_analyzable_share),
-            ("image_dominant_share", self.image_dominant_share),
-        ):
-            if not 0 < share <= 1:
-                raise ValueError(f"{name} must be a share between 0 and 1, got {share}")
+
+        for name in sorted(_PERCENT_FIELDS):
+            value = getattr(self, name)
+            if not 0 <= value <= 100:
+                raise ValueError(f"{name} must be a percentage between 0 and 100, got {value}")
+
+        for name in sorted(_SHARE_FIELDS):
+            value = getattr(self, name)
+            if not 0 < value <= 1:
+                raise ValueError(f"{name} must be a share between 0 and 1, got {value}")
+
+        for name in sorted(_COUNT_FIELDS):
+            value = getattr(self, name)
+            if value < 0:
+                raise ValueError(f"{name} must not be negative, got {value}")
 
 
 #: The thresholds Dataset Doctor uses unless a caller supplies its own.
 DEFAULT_THRESHOLDS = QualityThresholds()
+
+
+def load_thresholds(path: Path) -> QualityThresholds:
+    """
+    Read a TOML thresholds file and return the result.
+
+    The file *overrides* defaults; it does not have to list every key. Absence of
+    a key means "keep the default", which keeps small config files small. The
+    file, however, must exist, be valid TOML, and define ``[thresholds]``: an
+    empty or misspelled file is a mistake, not "use defaults".
+    """
+    try:
+        with Path(path).open("rb") as handle:
+            data = tomllib.load(handle)
+    except OSError as error:
+        raise ConfigError(f"could not read thresholds file {path}: {error}") from error
+    except tomllib.TOMLDecodeError as error:
+        raise ConfigError(f"{path} is not valid TOML: {error}") from error
+
+    return thresholds_from_mapping(data, source=str(path))
+
+
+def thresholds_from_mapping(
+    data: Mapping[str, Any],
+    *,
+    source: str,
+) -> QualityThresholds:
+    """Validate one parsed document and build the thresholds it describes."""
+    unknown_sections = sorted(set(data) - {CONFIG_SECTION})
+    if unknown_sections:
+        listed = ", ".join(unknown_sections)
+        raise ConfigError(
+            f"{source}: unknown section(s) {listed}; the only supported section is "
+            f"[{CONFIG_SECTION}]"
+        )
+
+    if CONFIG_SECTION not in data:
+        raise ConfigError(f"{source}: no [{CONFIG_SECTION}] table found")
+
+    values = data[CONFIG_SECTION]
+    if not isinstance(values, dict):
+        raise ConfigError(f"{source}: [{CONFIG_SECTION}] must be a table")
+
+    known = {field.name for field in fields(QualityThresholds)}
+    unknown_keys = sorted(set(values) - known)
+    if unknown_keys:
+        listed = ", ".join(unknown_keys)
+        valid = ", ".join(sorted(known))
+        raise ConfigError(f"{source}: unknown threshold(s) {listed}. Valid keys: {valid}")
+
+    checked: dict[str, float | int] = {}
+    for name, value in values.items():
+        # bool is an int subclass, and `max_named_files = true` is a typo, not 1.
+        if isinstance(value, bool):
+            raise ConfigError(f"{source}: {name} must be a number, got {value!r}")
+        if name in _COUNT_FIELDS:
+            if not isinstance(value, int):
+                raise ConfigError(f"{source}: {name} must be an integer, got {value!r}")
+            checked[name] = value
+        else:
+            if not isinstance(value, (int, float)):
+                raise ConfigError(f"{source}: {name} must be a number, got {value!r}")
+            checked[name] = float(value)
+
+    try:
+        return QualityThresholds(**checked)
+    except ValueError as error:
+        raise ConfigError(f"{source}: {error}") from error

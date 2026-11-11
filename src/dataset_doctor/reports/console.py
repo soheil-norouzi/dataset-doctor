@@ -74,6 +74,8 @@ def print_header(console: Console, report: DatasetReport) -> None:
         f" - dataset-doctor v{report.tool_version}"
         f" - report version {report.report_version}[/dim]"
     )
+    source = report.thresholds_source or "defaults"
+    console.print(f"[dim]thresholds: {escape(source)}[/dim]")
 
 
 def print_dataset_summary(console: Console, report: DatasetReport) -> None:

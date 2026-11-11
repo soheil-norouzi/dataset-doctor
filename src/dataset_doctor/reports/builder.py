@@ -12,6 +12,7 @@ anything: no colours, no HTML, no digits beyond the ones the analyzers already
 produced.
 """
 
+from dataclasses import fields
 from datetime import datetime
 from pathlib import Path
 from typing import Callable
@@ -20,6 +21,7 @@ from dataset_doctor import __version__
 from dataset_doctor.models.analysis import ScanResults
 from dataset_doctor.models.dataset import DatasetInfo
 from dataset_doctor.models.quality import Category, QualityReport
+from dataset_doctor.quality.config import DEFAULT_THRESHOLDS, QualityThresholds
 from dataset_doctor.reports.model import (
     REPORT_VERSION,
     DatasetReport,
@@ -58,10 +60,14 @@ class ReportBuilder:
         generated_at: datetime | None = None,
         tool_version: str = __version__,
         recommender: Callable[[QualityReport], tuple[Recommendation, ...]] = recommendations_for,
+        thresholds: QualityThresholds = DEFAULT_THRESHOLDS,
+        thresholds_source: str | None = None,
     ) -> None:
         self._generated_at = generated_at
         self._tool_version = tool_version
         self._recommender = recommender
+        self._thresholds = thresholds
+        self._thresholds_source = thresholds_source
 
     def build(
         self,
@@ -87,6 +93,8 @@ class ReportBuilder:
             exclude_patterns=dataset.exclude_patterns,
             excluded_examples=tuple(dataset.excluded[:MAX_EXCLUDED_EXAMPLES]),
             unmatched_patterns=dataset.unmatched_patterns,
+            thresholds=_threshold_values(self._thresholds),
+            thresholds_source=self._thresholds_source,
         )
 
 
@@ -98,12 +106,16 @@ def build_report(
     generated_at: datetime | None = None,
     tool_version: str = __version__,
     recommender: Callable[[QualityReport], tuple[Recommendation, ...]] = recommendations_for,
+    thresholds: QualityThresholds = DEFAULT_THRESHOLDS,
+    thresholds_source: str | None = None,
 ) -> DatasetReport:
     """Convenience wrapper for the common case: one call, default options."""
     return ReportBuilder(
         generated_at=generated_at,
         tool_version=tool_version,
         recommender=recommender,
+        thresholds=thresholds,
+        thresholds_source=thresholds_source,
     ).build(dataset, analyses, quality)
 
 
@@ -215,3 +227,16 @@ def _share_pct(part: int, whole: int) -> float:
     if whole <= 0:
         return 0.0
     return round(part / whole * 100, 2)
+
+
+def _threshold_values(thresholds: QualityThresholds) -> tuple[tuple[str, float], ...]:
+    """
+    The effective thresholds, in declaration order.
+
+    A report stores the values, not only the name of the config file: a report
+    shared or archived later has to stay interpretable after the file it was
+    produced with is gone. Declaration order keeps two reports comparable.
+    """
+    return tuple(
+        (field.name, getattr(thresholds, field.name)) for field in fields(QualityThresholds)
+    )

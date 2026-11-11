@@ -52,6 +52,7 @@ Options for `analyze`:
 | --- | --- |
 | `--sample-size N` | Inspect at most `N` rows/values per file (default `1000`, `0` = everything) |
 | `--exclude GLOB` | Skip files matching a pattern; repeat for several patterns (see below) |
+| `--config PATH` | TOML file overriding the quality thresholds (see [Tuning thresholds](#tuning-thresholds)) |
 | `--format console\|json\|html\|pdf` | Report format: human readable output, machine readable JSON, a self-contained HTML page, or a printable PDF (PDF needs `--output`) |
 | `--output PATH` | Write the report to a file instead of printing it |
 | `--fail-on none\|warning\|critical` | Exit with status `1` when findings reach that severity (for CI) |
@@ -236,6 +237,36 @@ finding records the threshold that triggered it in its evidence.
 
 Findings are bounded by design: five thousand empty files produce eleven lines, not five thousand.
 
+### Tuning thresholds
+
+The defaults suit a general dataset, but they are judgements, not laws. `--config` reads a TOML file
+whose `[thresholds]` table overrides any subset of the values above; keys you leave out keep their
+default.
+
+```toml
+# thresholds.toml
+[thresholds]
+missing_pct_warning = 5      # this study tolerates less missingness
+missing_pct_critical = 30
+duplicate_pct_warning = 1
+min_analyzable_share = 0.8
+```
+
+```bash
+dataset-doctor analyze dataset/ --config thresholds.toml
+```
+
+- Key names are the threshold names in the table above, unchanged.
+- **Units follow the name:** `*_pct_*` fields are percentages (`0`-`100`), `*_share` fields are
+  shares (`0`-`1`), and the rest are whole numbers. A wrong unit is rejected, not reinterpreted.
+- `warning` may not exceed `critical`, and every value is range-checked; the run stops with a
+  one-line error before the dataset is scanned.
+- **Unknown sections and keys are rejected**, with the list of valid keys. A typo must not leave a
+  threshold at its default while you believe otherwise.
+- The report records what it used: the console header shows `thresholds: defaults` or the config
+  path, and JSON carries `thresholds.source` plus every effective value, so an archived report stays
+  interpretable after the config file is gone.
+
 ### Using it as a CI gate
 
 ```bash
@@ -279,9 +310,9 @@ src/dataset_doctor/
 ├── commands/analyze.py
 ├── analyzers/       __init__.py (registry + dispatcher), csv.py, json.py, image.py, numpy.py
 ├── quality/         engine.py, base.py, config.py,
-│                    checks/{coverage,files,missing_values,duplicates,consistency,metadata}.py
+│                    checks/{_helpers,coverage,files,missing_values,duplicates,consistency,metadata}.py
 ├── models/          file.py, dataset.py, analysis.py, quality.py
-├── scanner/filesystem.py
+├── scanner/         filesystem.py, excludes.py
 └── reports/         builder.py, model.py, recommendations.py,
                      console.py, json.py, html.py, pdf.py
 ```
@@ -309,7 +340,8 @@ image (`image.png`), so that error handling is visible end to end.
 
 Working today: scanning, four analyzers, six quality checks, console reporting, JSON export with
 quality findings, self-contained HTML reports, printable PDF reports rendered from that HTML
-(`--format pdf --output report.pdf`), a CI gate (`--fail-on`), and a linted, tested code base.
+(`--format pdf --output report.pdf`), a CI gate (`--fail-on`), `--exclude` scope control,
+`--config` threshold overrides, and a linted, tested code base.
 
 Not implemented yet:
 
@@ -320,8 +352,7 @@ Not implemented yet:
 - Class balance and label checks: they need to know which column or folder holds the labels.
 - Documentation generation (README, dataset card) from the measurements that already exist.
 - Domain profiles (`--profile neuroscience`) so that checks can adapt to a field.
-- Thresholds on the command line or in a config file; today they are one Python object.
-- Continuous integration and a published package on PyPI.
+- A published package on PyPI.
 
 ---
 
@@ -332,7 +363,7 @@ Not implemented yet:
 | 4 | Analyzers, JSON report, tests, linting - done |
 | 5 | Dataset quality engine: integrity, missing values, duplicates, image consistency, metadata, coverage - done |
 | 6 | Reporting: report model + builder, console, JSON, HTML, PDF - done |
-| 7 | More formats, content-level duplicate files, label/class balance, configurable thresholds, dataset documentation |
+| 7 | More formats, content-level duplicate files, label/class balance, dataset documentation; configurable thresholds - done |
 | 8+ | An optional explanation layer on top of the measured facts |
 
 The engine stays deterministic and local-first on purpose: any future language-model layer will only

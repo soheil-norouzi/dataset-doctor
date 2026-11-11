@@ -15,7 +15,7 @@ from rich.console import Console
 from dataset_doctor.analyzers import analyze_file
 from dataset_doctor.models.analysis import ScanResults
 from dataset_doctor.models.quality import Severity
-from dataset_doctor.quality import evaluate
+from dataset_doctor.quality import DEFAULT_THRESHOLDS, ConfigError, evaluate, load_thresholds
 from dataset_doctor.reports.builder import build_report
 from dataset_doctor.reports.console import print_report
 from dataset_doctor.reports.html import render_html_report
@@ -45,6 +45,15 @@ def analyze(
             "folders, and a pattern without '/' also matches any file or folder name."
         ),
     ),
+    config: Optional[Path] = typer.Option(
+        None,
+        "--config",
+        "-c",
+        help=(
+            "TOML file with a 'thresholds' table overriding the default quality limits. "
+            "Unknown keys are rejected so a typo cannot be ignored."
+        ),
+    ),
     sample_size: int = typer.Option(
         1000,
         "--sample-size",
@@ -70,6 +79,14 @@ def analyze(
     """
     Analyze a dataset directory and report on its data quality.
     """
+    # Configuration is read before the dataset: a broken config should stop the
+    # run immediately, not after minutes of scanning and analyzing.
+    try:
+        thresholds = load_thresholds(config) if config is not None else DEFAULT_THRESHOLDS
+    except ConfigError as error:
+        console.print(f"[red]Error:[/red] {error}")
+        raise typer.Exit(code=1) from error
+
     try:
         dataset = scan_dataset(path, exclude=exclude or [])
     except OSError as error:
@@ -87,7 +104,13 @@ def analyze(
 
     # The quality engine never raises: a failing check arrives as a finding, so
     # one broken check cannot cost the user the rest of the report.
-    report = build_report(dataset, results, evaluate(dataset, results))
+    report = build_report(
+        dataset,
+        results,
+        evaluate(dataset, results, thresholds),
+        thresholds=thresholds,
+        thresholds_source=str(config) if config is not None else None,
+    )
 
     if output_format == "console":
         print_report(console, report)
