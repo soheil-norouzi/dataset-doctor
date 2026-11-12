@@ -2,6 +2,7 @@ import numpy as np
 import pandas as pd
 
 from dataset_doctor.analyzers._helpers import (
+    MAX_COUNTED_VALUES,
     native,
     row_limit,
     safe_pct,
@@ -94,3 +95,46 @@ def test_series_stats_counts_boolean_columns_as_numbers():
     assert stats["unique"] == 2
     assert stats["zeros"] == 1
     assert stats["max"] is True
+
+
+def test_series_stats_counts_the_distribution_of_a_low_cardinality_column():
+    stats = series_stats(pd.Series(["control", "disease", "control", "control"]))
+
+    assert stats["value_counts"] == [
+        {"value": "control", "count": 3},
+        {"value": "disease", "count": 1},
+    ]
+
+
+def test_series_stats_breaks_count_ties_by_value():
+    """Two runs over the same file must produce the same order."""
+    stats = series_stats(pd.Series(["b", "a", "b", "a"]))
+
+    assert stats["value_counts"] == [
+        {"value": "a", "count": 2},
+        {"value": "b", "count": 2},
+    ]
+
+
+def test_series_stats_does_not_count_missing_values_as_a_class():
+    stats = series_stats(pd.Series(["a", "a", None]))
+
+    assert stats["value_counts"] == [{"value": "a", "count": 2}]
+    assert stats["missing"] == 1
+
+
+def test_series_stats_omits_the_distribution_of_a_high_cardinality_column():
+    values = [f"id-{index}" for index in range(MAX_COUNTED_VALUES + 1)]
+
+    stats = series_stats(pd.Series(values))
+
+    assert "value_counts" not in stats
+
+
+def test_series_stats_keeps_datetime_distributions_json_safe():
+    stats = series_stats(pd.Series(pd.to_datetime(["2024-01-01", "2024-01-01", "2024-01-05"])))
+
+    assert stats["value_counts"] == [
+        {"value": "2024-01-01 00:00:00", "count": 2},
+        {"value": "2024-01-05 00:00:00", "count": 1},
+    ]

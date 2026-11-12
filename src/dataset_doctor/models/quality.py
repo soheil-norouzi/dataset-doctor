@@ -37,6 +37,7 @@ class Category(StrEnum):
     INTEGRITY = "integrity"
     MISSING_DATA = "missing_data"
     DUPLICATES = "duplicates"
+    CLASS_BALANCE = "class_balance"
     CONSISTENCY = "consistency"
     METADATA = "metadata"
     INTERNAL = "internal"

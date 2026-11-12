@@ -37,6 +37,8 @@ _PERCENT_FIELDS = frozenset(
         "missing_pct_critical",
         "duplicate_pct_warning",
         "duplicate_pct_critical",
+        "class_balance_pct_warning",
+        "class_balance_pct_critical",
     }
 )
 
@@ -87,6 +89,13 @@ class QualityThresholds:
     duplicate_pct_warning: float = 5.0
     duplicate_pct_critical: float = 20.0
 
+    # -- label balance -------------------------------------------------------
+    #: Share of the labels held by the largest class before the split is worth
+    #: mentioning. The metric is "majority share", so balanced binary data is
+    #: 50% and a 4:1 split is 80%.
+    class_balance_pct_warning: float = 80.0
+    class_balance_pct_critical: float = 95.0
+
     # -- images --------------------------------------------------------------
     #: Images smaller than this in either dimension are more likely to be icons
     #: or thumbnails than data points.
@@ -115,6 +124,7 @@ class QualityThresholds:
         for warning, critical in (
             (self.missing_pct_warning, self.missing_pct_critical),
             (self.duplicate_pct_warning, self.duplicate_pct_critical),
+            (self.class_balance_pct_warning, self.class_balance_pct_critical),
         ):
             if warning > critical:
                 raise ValueError(

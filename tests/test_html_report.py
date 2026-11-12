@@ -159,6 +159,31 @@ def test_html_report_shows_measurements_as_tables(mouse_csv):
     assert "column_stats" in page
 
 
+def test_html_report_renders_class_distributions_readably(tmp_path):
+    """Evidence is for a reader: a distribution must not print as a dict repr."""
+    (tmp_path / "labels.csv").write_text(
+        "subject,label\ns1,control\ns2,control\ns3,disease\n", encoding="utf-8"
+    )
+    dataset = scan_dataset(tmp_path)
+    results = [(file, analyze_file(file.path)) for file in dataset.files]
+    quality = evaluate(dataset, results, label_column="label")
+
+    page = render_html_report(build_report(dataset, results, quality))
+
+    assert "majority=control (2, 66.67%)" in page
+    assert "distribution=control (2), disease (1)" in page
+    assert "{&#x27;value&#x27;" not in page
+
+
+def test_html_report_caps_long_lists_and_says_how_many_were_omitted(tmp_path):
+    rows = "\n".join(f"s{index},value{index}" for index in range(1, 11))
+    (tmp_path / "wide.csv").write_text(f"subject,value\n{rows}\n", encoding="utf-8")
+
+    page = render_html_report(report_for(tmp_path))
+
+    assert "... (+2 more)" in page
+
+
 def test_html_report_states_the_rule_based_recommendations(sample_dataset):
     report = report_for(sample_dataset)
 

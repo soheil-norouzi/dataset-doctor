@@ -54,6 +54,14 @@ def analyze(
             "Unknown keys are rejected so a typo cannot be ignored."
         ),
     ),
+    label_column: Optional[str] = typer.Option(
+        None,
+        "--label-column",
+        help=(
+            "Column (CSV) or field (JSON) holding class labels. Reports the class "
+            "distribution of every analyzed file that contains it."
+        ),
+    ),
     sample_size: int = typer.Option(
         1000,
         "--sample-size",
@@ -107,7 +115,7 @@ def analyze(
     report = build_report(
         dataset,
         results,
-        evaluate(dataset, results, thresholds),
+        evaluate(dataset, results, thresholds, label_column=label_column or None),
         thresholds=thresholds,
         thresholds_source=str(config) if config is not None else None,
     )

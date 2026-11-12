@@ -270,3 +270,86 @@ def test_a_missing_config_file_is_a_clear_error(tmp_path, sample_dataset):
 
     assert result.exit_code == 1
     assert "could not read" in result.stdout
+
+
+def labeled_dataset(tmp_path, rows):
+    """A tiny dataset whose label column has the distribution the test needs."""
+    dataset = tmp_path / "labeled"
+    dataset.mkdir()
+    body = "\n".join(f"subject{index},{label}" for index, label in enumerate(rows))
+    (dataset / "labels.csv").write_text(f"subject,label\n{body}\n", encoding="utf-8")
+    return dataset
+
+
+def test_label_column_reports_the_class_distribution(tmp_path):
+    dataset = labeled_dataset(tmp_path, ["control"] * 9 + ["disease"])
+
+    result = runner.invoke(
+        app, ["analyze", str(dataset), "--label-column", "label", "--format", "json"]
+    )
+
+    assert result.exit_code == 0
+    findings = [
+        finding
+        for finding in json.loads(result.stdout)["quality"]["findings"]
+        if finding["check"] == "class_balance"
+    ]
+    (finding,) = findings
+    assert finding["severity"] == "warning"
+    assert finding["evidence"]["label_column"] == "label"
+    assert finding["evidence"]["majority"] == {"value": "control", "count": 9, "pct": 90.0}
+
+
+def test_without_label_column_no_balance_finding_is_produced(tmp_path):
+    dataset = labeled_dataset(tmp_path, ["control"] * 9 + ["disease"])
+
+    result = runner.invoke(app, ["analyze", str(dataset), "--format", "json"])
+
+    findings = json.loads(result.stdout)["quality"]["findings"]
+    assert not [finding for finding in findings if finding["check"] == "class_balance"]
+
+
+def test_a_misspelled_label_column_is_reported_not_ignored(tmp_path):
+    dataset = labeled_dataset(tmp_path, ["control", "disease"])
+
+    result = runner.invoke(
+        app, ["analyze", str(dataset), "--label-column", "diagnosis", "--format", "json"]
+    )
+
+    assert result.exit_code == 0
+    findings = [
+        finding
+        for finding in json.loads(result.stdout)["quality"]["findings"]
+        if finding["check"] == "class_balance"
+    ]
+    (finding,) = findings
+    assert finding["severity"] == "warning"
+    assert "was not found in any analyzed tabular file" in finding["message"]
+
+
+def test_label_balance_thresholds_come_from_the_config_file(tmp_path):
+    dataset = labeled_dataset(tmp_path, ["control"] * 9 + ["disease"])
+    config = write_thresholds(tmp_path, "[thresholds]\nclass_balance_pct_warning = 95\n")
+
+    result = runner.invoke(
+        app,
+        [
+            "analyze",
+            str(dataset),
+            "--label-column",
+            "label",
+            "--config",
+            str(config),
+            "--format",
+            "json",
+        ],
+    )
+
+    findings = [
+        finding
+        for finding in json.loads(result.stdout)["quality"]["findings"]
+        if finding["check"] == "class_balance"
+    ]
+    (finding,) = findings
+    assert finding["severity"] == "info"
+    assert finding["evidence"]["threshold_pct"] == 95.0

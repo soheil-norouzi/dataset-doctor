@@ -73,6 +73,7 @@ dataset-doctor/
 │       │   └── checks/
 │       │       ├── __init__.py       # explicit default check registration/order
 │       │       ├── _helpers.py       # bounded lists, percentages, doc and stats helpers
+│       │       ├── class_balance.py  # class distribution of the nominated label column
 │       │       ├── consistency.py    # small/mixed/inconsistent image sets
 │       │       ├── coverage.py       # empty or poorly analyzable dataset coverage
 │       │       ├── duplicates.py     # repeated rows in tabular inputs
@@ -108,6 +109,7 @@ dataset-doctor/
 │   ├── test_quality_checks_duplicates.py      # duplicate row check
 │   ├── test_quality_checks_consistency.py     # image consistency check
 │   ├── test_quality_checks_metadata.py        # metadata check
+│   ├── test_quality_checks_class_balance.py   # label distribution check
 │   ├── test_quality_checks_coverage.py        # coverage check
 │   ├── test_report_model.py          # report DTOs
 │   ├── test_report_builder.py        # report assembly and aggregates
@@ -128,7 +130,7 @@ dataset-doctor/
 
 - `pyproject.toml` defines Python `>=3.12`, package version `0.1.0`, runtime dependencies (`humanize`, `numpy`, `pandas`, `Pillow`, `rich`, `typer`), development dependencies (`pytest`, `ruff`), and the `dataset-doctor = dataset_doctor.cli:main` console script.
 - `src/dataset_doctor/cli.py` creates the Typer app, exposes `version`, and registers `commands.analyze.analyze`.
-- `src/dataset_doctor/commands/analyze.py` owns the user-facing options and coordinates the complete run. It supports console, JSON, HTML, and PDF; sampling; `--exclude` patterns; `--config` threshold overrides; file output; and `--fail-on none|warning|critical`. Configuration is loaded before scanning so a broken file fails in the first second. PDF requires an output path because its content is binary.
+- `src/dataset_doctor/commands/analyze.py` owns the user-facing options and coordinates the complete run. It supports console, JSON, HTML, and PDF; sampling; `--exclude` patterns; `--config` threshold overrides; `--label-column` class balance; file output; and `--fail-on none|warning|critical`. Configuration is loaded before scanning so a broken file fails in the first second. PDF requires an output path because its content is binary.
 - `scanner/filesystem.py` validates that the path exists and is a directory, recursively enumerates files in stable sorted order, applies the exclude patterns, and collects extension and byte size. It does not read file content. Excluded paths are retained with the pattern that matched them, so the report can state its own scope.
 - `scanner/excludes.py` defines the pattern language: `*` stays within one path component, `**` crosses components, a pattern without `/` is tried against every component, and a path pattern matches any prefix (excluding a folder excludes its subtree). Matching is case-sensitive on every platform.
 
@@ -147,7 +149,7 @@ Analyzer responsibilities:
 - `json.py`: detects JSON Lines versus a single JSON document, normalizes values into records, flattens nested fields, and reports record/field inventory, missingness, nesting, and sample information.
 - `image.py`: reads raster dimensions, format/mode/channels, per-channel and luminance statistics, alpha/transparency, and histograms. Image analysis is not row-sampled.
 - `numpy.py`: reads NPY or arrays in an NPZ archive and describes shape, dtype, size, sample status, numeric spread/percentiles, NaN/Inf/zero/negative counts, or string-like statistics.
-- `_helpers.py`: converts NumPy/pandas values to plain Python types, handles percentages/sampling/unique values, produces shared series statistics, and constructs analyzer error results.
+- `_helpers.py`: converts NumPy/pandas values to plain Python types, handles percentages/sampling/unique values, produces shared series statistics (including a bounded exact value distribution for low-cardinality columns), and constructs analyzer error results.
 
 `AnalysisResult.details` is analyzer-specific measurement data, `warnings` is structural context such as sampling, and `error` denotes failure. `ok` is derived from the absence of an error. Keep details JSON-serializable because report JSON carries them forward.
 
@@ -160,15 +162,16 @@ Analyzer responsibilities:
 
 ### Quality checks
 
-`quality/config.py` centralizes thresholds. Defaults include missingness warning/critical at 10%/50%, duplicate warning/critical at 5%/20%, minimum image dimension 16 pixels, dominant image-size share 90%, documentation and coverage minimum dataset sizes of 10 files, minimum analyzable share 50%, and bounded finding lists. Configuration validates warning/critical order, percentage ranges (0-100), share ranges (0-1, excluding 0), and non-negative counts; `bool` is rejected as a number.
+`quality/config.py` centralizes thresholds. Defaults include missingness warning/critical at 10%/50%, duplicate warning/critical at 5%/20%, label-balance warning/critical at 80%/95%, minimum image dimension 16 pixels, dominant image-size share 90%, documentation and coverage minimum dataset sizes of 10 files, minimum analyzable share 50%, and bounded finding lists. Configuration validates warning/critical order, percentage ranges (0-100), share ranges (0-1, excluding 0), and non-negative counts; `bool` is rejected as a number.
 
 `load_thresholds(path)` reads TOML and applies only the keys present in a single `[thresholds]` table, so a config may override one value or all of them. Unknown sections and keys, wrong types, invalid TOML, and unreadable files raise `ConfigError` with the file and offending key named. `thresholds_from_mapping()` exposes the same validation for tests and other callers. The effective values and the config path travel into the report (`thresholds`, `thresholds_source`), so a report stays interpretable after the file is gone.
 
-`quality/checks/__init__.py` explicitly sets the run order. `quality/engine.py` isolates failures per check by converting an exception into a critical `internal` finding, then gives results a stable severity/category/path/message ordering.
+`quality/checks/__init__.py` explicitly sets the run order. `quality/engine.py` isolates failures per check by converting an exception into a critical `internal` finding, then gives results a stable severity/category/path/message ordering. `ClassBalanceCheck` is registered only when `label_column` is passed to `evaluate()`/`QualityEngine`; without a label there is nothing to balance and guessing one would be a silent assumption.
 
 - `files.py`: zero-byte files, analyzer failures, and unsupported extensions.
 - `missing_values.py`: notably incomplete columns/fields and arrays with NaNs.
 - `duplicates.py`: duplicate rows using analyzer-provided tabular counts.
+- `class_balance.py`: class distribution of the column named by `--label-column`, using the exact value counts stored in tabular statistics (up to 50 distinct scalar values). Reports per file, marks a missing column as a warning rather than a silent no-op, and caps named files with `max_named_files`.
 - `consistency.py`: tiny images, varying dimensions, and mixed image modes.
 - `metadata.py`: missing README, machine-readable metadata, or license; empty metadata files.
 - `coverage.py`: empty datasets and datasets where too few files could be analyzed.
@@ -202,6 +205,7 @@ uv run dataset-doctor analyze DATASET --format json --output report.json
 uv run dataset-doctor analyze DATASET --format html --output report.html
 uv run dataset-doctor analyze DATASET --format pdf --output report.pdf
 uv run dataset-doctor analyze DATASET --exclude 'raw/**' --config thresholds.toml
+uv run dataset-doctor analyze DATASET --label-column diagnosis
 uv run pytest
 uv run ruff check .
 uv run ruff format .
@@ -231,7 +235,7 @@ Put derived aggregates in `reports/builder.py`/`reports/model.py`, then update e
 
 ## Current scope and known limitations
 
-The README describes the current working feature set as scanning; CSV/JSON/image/NumPy analysis; six quality checks; console, JSON, HTML, and PDF reporting; a CI severity gate; `--exclude` scope control; and `--config` threshold overrides. Not implemented according to the README: additional formats such as Parquet/HDF5/NIfTI/EDF, byte-level duplicate-file detection, label/class balance checks, generated dataset documentation, and domain profiles. The README records the MIT license and the GitHub Actions workflow in `.github/workflows/ci.yml`. PyPI publication has not been prepared yet.
+The README describes the current working feature set as scanning; CSV/JSON/image/NumPy analysis; seven quality checks; console, JSON, HTML, and PDF reporting; a CI severity gate; `--exclude` scope control; `--config` threshold overrides; and `--label-column` class balance. Not implemented according to the README: additional formats such as Parquet/HDF5/NIfTI/EDF, byte-level duplicate-file detection, generated dataset documentation, and domain profiles. The README records the MIT license and the GitHub Actions workflow in `.github/workflows/ci.yml`. PyPI publication has not been prepared yet.
 
 ## Documentation drift and review notes
 

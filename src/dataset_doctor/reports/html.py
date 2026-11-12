@@ -21,6 +21,10 @@ import humanize
 from dataset_doctor.models.quality import Severity
 from dataset_doctor.reports.model import DatasetReport, FileReport
 
+#: How many items of a list are printed in one table cell. The full list stays
+#: in the JSON report; a 50-class distribution would otherwise stretch the page.
+MAX_LISTED_VALUES = 8
+
 #: Styling. Kept as one readable block rather than generated: the whole point of
 #: the HTML report is that a person can open the file and see how it was made.
 STYLESHEET = """
@@ -508,12 +512,34 @@ def _scalar(value: Any) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, (list, tuple)):
-        return escape(", ".join(str(item) for item in value)) if value else "-"
+        if not value:
+            return "-"
+        shown = [_entry(item) for item in value[:MAX_LISTED_VALUES]]
+        if len(value) > MAX_LISTED_VALUES:
+            shown.append(f"... (+{len(value) - MAX_LISTED_VALUES:,} more)")
+        return escape(", ".join(shown))
     if isinstance(value, dict):
-        return escape(", ".join(f"{key}: {item}" for key, item in value.items()))
+        return escape(_entry(value))
     if value is None:
         return "-"
     return escape(str(value))
+
+
+def _entry(value: Any) -> str:
+    """
+    A compact printed form for one list item or mapping.
+
+    Value/count pairs are the shape of a class distribution, and read far better
+    as ``healthy (9, 90.0%)`` than as the dictionary they are stored as.
+    """
+    if not isinstance(value, dict):
+        return str(value)
+    if "value" in value and "count" in value:
+        text = f"{value['value']} ({value['count']}"
+        if "pct" in value:
+            text += f", {value['pct']}%"
+        return text + ")"
+    return ", ".join(f"{key}: {item}" for key, item in value.items())
 
 
 def _e(value: Any) -> str:

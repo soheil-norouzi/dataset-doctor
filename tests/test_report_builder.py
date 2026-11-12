@@ -233,6 +233,46 @@ def test_builder_derives_recommendations_from_the_findings():
     assert report.recommendations[0].check == "metadata"
 
 
+def test_builder_recommends_a_look_at_an_imbalanced_label_column():
+    quality = QualityReport(
+        (
+            QualityFinding(
+                message="label column 'diagnosis' holds 2 classes among 10 labels",
+                category=Category.CLASS_BALANCE,
+                severity=Severity.WARNING,
+                check="class_balance",
+                evidence={"majority": {"value": "healthy", "count": 9, "pct": 90.0}},
+            ),
+        )
+    )
+
+    report = build(dataset_of(), [], quality)
+
+    assert [item.action for item in report.recommendations] == [
+        "Check whether the class split matches the intended prevalence"
+    ]
+    assert report.recommendations[0].check == "class_balance"
+
+
+def test_builder_does_not_recommend_anything_for_a_balanced_label_column():
+    """Context is not a call to action: an INFO distribution stays quiet."""
+    quality = QualityReport(
+        (
+            QualityFinding(
+                message="label column 'diagnosis' holds 2 classes among 10 labels",
+                category=Category.CLASS_BALANCE,
+                severity=Severity.INFO,
+                check="class_balance",
+                evidence={"majority": {"value": "healthy", "count": 5, "pct": 50.0}},
+            ),
+        )
+    )
+
+    report = build(dataset_of(), [], quality)
+
+    assert report.recommendations == ()
+
+
 def test_builder_accepts_injected_recommendations():
     """The rules are data, so a caller can replace them without touching the builder."""
     canned = (

@@ -130,6 +130,21 @@ def test_engine_hands_its_thresholds_to_the_default_checks():
     assert all(check.thresholds is thresholds for check in engine.checks)
 
 
+def test_class_balance_runs_only_when_a_label_column_is_named():
+    named = [check.name for check in default_checks(QualityThresholds(), "diagnosis")]
+    unnamed = [check.name for check in default_checks(QualityThresholds())]
+
+    assert "class_balance" in named
+    assert "class_balance" not in unnamed
+
+
+def test_engine_gives_the_label_column_to_the_balance_check():
+    engine = QualityEngine(label_column="diagnosis")
+
+    (balance,) = [check for check in engine.checks if check.name == "class_balance"]
+    assert balance.label_column == "diagnosis"
+
+
 def test_evaluate_runs_the_default_checks(tmp_path):
     report = evaluate(empty_dataset(tmp_path), [])
 

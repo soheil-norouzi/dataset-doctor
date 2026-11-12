@@ -174,6 +174,17 @@ RULES: tuple[Rule, ...] = (
         evidence=("duplicate_rows",),
     ),
     Rule(
+        action="Check whether the class split matches the intended prevalence",
+        rationale=(
+            "a dominant class can make aggregate metrics look good while the smaller "
+            "classes are under-represented; stratified splits, weighting or resampling "
+            "are research decisions this report cannot make for you"
+        ),
+        check="class_balance",
+        evidence=("majority",),
+        minimum=Severity.WARNING,
+    ),
+    Rule(
         action="Exclude or replace the images that are too small to be data points",
         rationale="images below the size threshold behave like icons, not samples",
         check="image_consistency",

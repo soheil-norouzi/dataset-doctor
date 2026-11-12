@@ -29,10 +29,12 @@ class QualityEngine:
         self,
         checks: Sequence[QualityCheck] | None = None,
         thresholds: QualityThresholds | None = None,
+        label_column: str | None = None,
     ) -> None:
         self.thresholds = thresholds or QualityThresholds()
+        self.label_column = label_column
         self.checks: tuple[QualityCheck, ...] = (
-            tuple(checks) if checks is not None else default_checks(self.thresholds)
+            tuple(checks) if checks is not None else default_checks(self.thresholds, label_column)
         )
 
     def evaluate(self, dataset: DatasetInfo, analyses: ScanResults) -> QualityReport:
@@ -68,9 +70,12 @@ def evaluate(
     dataset: DatasetInfo,
     analyses: ScanResults,
     thresholds: QualityThresholds | None = None,
+    label_column: str | None = None,
 ) -> QualityReport:
     """Convenience wrapper for the common case: default checks, default thresholds."""
-    return QualityEngine(thresholds=thresholds).evaluate(dataset, analyses)
+    return QualityEngine(thresholds=thresholds, label_column=label_column).evaluate(
+        dataset, analyses
+    )
 
 
 def _order(finding: QualityFinding) -> tuple[int, str, str, str]:

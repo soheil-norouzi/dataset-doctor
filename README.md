@@ -53,6 +53,7 @@ Options for `analyze`:
 | `--sample-size N` | Inspect at most `N` rows/values per file (default `1000`, `0` = everything) |
 | `--exclude GLOB` | Skip files matching a pattern; repeat for several patterns (see below) |
 | `--config PATH` | TOML file overriding the quality thresholds (see [Tuning thresholds](#tuning-thresholds)) |
+| `--label-column NAME` | CSV column or JSON field holding class labels (see [Checking class balance](#checking-class-balance)) |
 | `--format console\|json\|html\|pdf` | Report format: human readable output, machine readable JSON, a self-contained HTML page, or a printable PDF (PDF needs `--output`) |
 | `--output PATH` | Write the report to a file instead of printing it |
 | `--fail-on none\|warning\|critical` | Exit with status `1` when findings reach that severity (for CI) |
@@ -204,6 +205,7 @@ touching a parser. Every finding carries the numbers behind it.
 | `file_integrity` | every file | "file is empty (0 bytes)", "could not be analyzed: UnidentifiedImageError: …", "12 file(s) with extension .zip are not supported yet" |
 | `missing_values` | CSV columns, JSON fields, NumPy arrays | "column 'age' is 18.0% missing (45 of 250 cells)" |
 | `duplicates` | rows of a tabular file | "230 duplicate rows (12.5% of the analyzed rows)" |
+| `class_balance` | the column named by `--label-column` | "label column 'diagnosis' holds 2 classes among 100 labels: 'healthy' 90 (90.0%), 'disease' 10 (10.0%)" |
 | `image_consistency` | image geometry, per file and across files | "image dimensions are inconsistent: 9 of 10 images are 224x224, 1 uses another size" |
 | `metadata` | documentation and metadata files | "no README file found, so the dataset carries no written description" |
 
@@ -229,6 +231,7 @@ finding records the threshold that triggered it in its evidence.
 | `missing_pct_warning` / `missing_pct_critical` | `10.0` / `50.0` | share of a column, field or array that is empty |
 | `max_missing_columns` | `5` | columns named individually before the rest are summarised |
 | `duplicate_pct_warning` / `duplicate_pct_critical` | `5.0` / `20.0` | share of duplicated rows |
+| `class_balance_pct_warning` / `class_balance_pct_critical` | `80.0` / `95.0` | share of labels held by the largest class, when a label column is named |
 | `min_image_pixels` | `16` | images smaller than this look like icons rather than data |
 | `image_dominant_share` | `0.9` | share that has to agree before one size is called dominant |
 | `documentation_min_files` | `10` | below this, missing documentation is `info` rather than a warning |
@@ -266,6 +269,37 @@ dataset-doctor analyze dataset/ --config thresholds.toml
 - The report records what it used: the console header shows `thresholds: defaults` or the config
   path, and JSON carries `thresholds.source` plus every effective value, so an archived report stays
   interpretable after the config file is gone.
+
+### Checking class balance
+
+A dataset can be complete, clean and still impossible to evaluate if one class holds almost every
+example. Name the label column and Dataset Doctor reports the distribution of every analyzed file
+that contains it:
+
+```bash
+dataset-doctor analyze dataset/ --label-column diagnosis
+```
+
+```text
+warning  class_balance  label column 'diagnosis' holds 2 classes among 100 labels:
+                        'healthy' 90 (90.0%), 'disease' 10 (10.0%)        labels.csv
+```
+
+- The metric is the **share held by the largest class**. With two classes, 50% is balanced and 80%
+  is a 4:1 split. The default warning/critical lines are `80%` / `95%`; change them with
+  `--config` like any other threshold.
+- The check is **per file**, because two tabular files are two tables. A features file without the
+  label column is ignored; a `labels.csv` next to it is assessed normally.
+- It applies to **CSV and JSON/JSONL** (column and field names respectively). NumPy arrays and
+  images have no label column to read.
+- A balanced column is still reported as `info`, so the check visibly ran. The full class counts are
+  in the finding evidence; the sentence names at most four classes and summarises larger sets.
+- Exact class counts are kept for columns with up to **50 distinct scalar values**. A free-text or
+  identifier column is reported as not assessable rather than guessed at.
+- A misspelled column name is a **warning**, with the available column names listed: a typo must not
+  turn the check into a silent no-op.
+- The finding states the split; it does not call it good or bad. A 90/10 prevalence can be the point
+  of a study, so the threshold is a line you set, not a verdict.
 
 ### Using it as a CI gate
 
@@ -310,7 +344,7 @@ src/dataset_doctor/
 ├── commands/analyze.py
 ├── analyzers/       __init__.py (registry + dispatcher), csv.py, json.py, image.py, numpy.py
 ├── quality/         engine.py, base.py, config.py,
-│                    checks/{_helpers,coverage,files,missing_values,duplicates,consistency,metadata}.py
+│                    checks/{_helpers,class_balance,coverage,files,missing_values,duplicates,consistency,metadata}.py
 ├── models/          file.py, dataset.py, analysis.py, quality.py
 ├── scanner/         filesystem.py, excludes.py
 └── reports/         builder.py, model.py, recommendations.py,
@@ -338,10 +372,10 @@ image (`image.png`), so that error handling is visible end to end.
 
 ## Status and limitations
 
-Working today: scanning, four analyzers, six quality checks, console reporting, JSON export with
+Working today: scanning, four analyzers, seven quality checks, console reporting, JSON export with
 quality findings, self-contained HTML reports, printable PDF reports rendered from that HTML
 (`--format pdf --output report.pdf`), a CI gate (`--fail-on`), `--exclude` scope control,
-`--config` threshold overrides, and a linted, tested code base.
+`--config` threshold overrides, `--label-column` class balance, and a linted, tested code base.
 
 Not implemented yet:
 
@@ -349,7 +383,6 @@ Not implemented yet:
 - Duplicate *files* by content. Finding them needs a byte-level pass over the dataset, and a cheap
   hash (size + first kilobyte) would produce false "duplicate" claims - which this tool refuses to
   make. It needs a streaming pass with a size budget, not a shortcut.
-- Class balance and label checks: they need to know which column or folder holds the labels.
 - Documentation generation (README, dataset card) from the measurements that already exist.
 - Domain profiles (`--profile neuroscience`) so that checks can adapt to a field.
 - A published package on PyPI.
@@ -363,7 +396,7 @@ Not implemented yet:
 | 4 | Analyzers, JSON report, tests, linting - done |
 | 5 | Dataset quality engine: integrity, missing values, duplicates, image consistency, metadata, coverage - done |
 | 6 | Reporting: report model + builder, console, JSON, HTML, PDF - done |
-| 7 | More formats, content-level duplicate files, label/class balance, dataset documentation; configurable thresholds - done |
+| 7 | More formats, content-level duplicate files, dataset documentation; configurable thresholds and label/class balance - done |
 | 8+ | An optional explanation layer on top of the measured facts |
 
 The engine stays deterministic and local-first on purpose: any future language-model layer will only

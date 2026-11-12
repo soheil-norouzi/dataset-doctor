@@ -57,6 +57,8 @@ missing_pct_critical = 2
 max_missing_columns = 3
 duplicate_pct_warning = 4
 duplicate_pct_critical = 5
+class_balance_pct_warning = 6
+class_balance_pct_critical = 7
 min_image_pixels = 6
 image_dominant_share = 0.7
 documentation_min_files = 8
@@ -72,6 +74,8 @@ max_named_files = 11
         max_missing_columns=3,
         duplicate_pct_warning=4,
         duplicate_pct_critical=5,
+        class_balance_pct_warning=6,
+        class_balance_pct_critical=7,
         min_image_pixels=6,
         image_dominant_share=0.7,
         documentation_min_files=8,
@@ -145,6 +149,8 @@ def test_values_must_have_the_declared_type(key, value):
     [
         ("missing_pct_warning", -1),
         ("missing_pct_critical", 101),
+        ("class_balance_pct_warning", -1),
+        ("class_balance_pct_critical", 101),
         ("min_analyzable_share", 0.0),
         ("image_dominant_share", 2.0),
         ("max_named_files", -1),
@@ -159,5 +165,13 @@ def test_inverted_warning_and_critical_are_rejected():
     with pytest.raises(ConfigError, match="must not exceed critical"):
         thresholds_from_mapping(
             {"thresholds": {"duplicate_pct_warning": 30, "duplicate_pct_critical": 10}},
+            source="t.toml",
+        )
+
+
+def test_inverted_class_balance_thresholds_are_rejected():
+    with pytest.raises(ConfigError, match="must not exceed critical"):
+        thresholds_from_mapping(
+            {"thresholds": {"class_balance_pct_warning": 99, "class_balance_pct_critical": 90}},
             source="t.toml",
         )

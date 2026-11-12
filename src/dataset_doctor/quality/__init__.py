@@ -35,9 +35,12 @@ def evaluate(
     dataset: DatasetInfo,
     analyses: ScanResults,
     thresholds: QualityThresholds | None = None,
+    label_column: str | None = None,
 ) -> QualityReport:
     """Run the default checks over one dataset and return their report."""
-    return QualityEngine(thresholds=thresholds).evaluate(dataset, analyses)
+    return QualityEngine(thresholds=thresholds, label_column=label_column).evaluate(
+        dataset, analyses
+    )
 
 
 __all__ = [
