@@ -15,6 +15,7 @@ formats from telling four different stories about the same run.
 from dataset_doctor.reports.builder import ReportBuilder, build_report
 from dataset_doctor.reports.html import render_html_report
 from dataset_doctor.reports.json import build_document, render_json_report
+from dataset_doctor.reports.markdown import render_markdown_report
 from dataset_doctor.reports.model import (
     REPORT_VERSION,
     DatasetReport,
@@ -49,6 +50,7 @@ __all__ = [
     "render_html_report",
     "recommendations_for",
     "render_json_report",
+    "render_markdown_report",
     "render_pdf_report",
     "rule_for",
 ]

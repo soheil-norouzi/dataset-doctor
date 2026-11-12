@@ -47,7 +47,9 @@ dataset-doctor/
 │       ├── cli.py                    # Typer app and command registration
 │       ├── commands/
 │       │   ├── __init__.py           # command package
-│       │   └── analyze.py            # scan/analyze/evaluate/build/render orchestration
+│       │   ├── _audit.py             # shared scan/analyze/evaluate/build pipeline
+│       │   ├── analyze.py            # analyze command orchestration and rendering
+│       │   └── document.py           # Markdown dataset card command
 │       ├── scanner/
 │       │   ├── __init__.py           # scanner package
 │       │   ├── excludes.py           # --exclude pattern normalization and matching
@@ -88,6 +90,7 @@ dataset-doctor/
 │           ├── console.py            # Rich terminal rendering
 │           ├── json.py               # machine-readable JSON serialization
 │           ├── html.py               # self-contained HTML report
+│           ├── markdown.py           # generated Markdown dataset card
 │           └── pdf.py                # PDF export rendered from report HTML
 ├── tests/
 │   ├── conftest.py                   # shared factories and fixtures
@@ -115,6 +118,7 @@ dataset-doctor/
 │   ├── test_report_builder.py        # report assembly and aggregates
 │   ├── test_reports.py               # console/JSON behavior and shared report output
 │   ├── test_html_report.py           # HTML-specific rendering
+│   ├── test_markdown_report.py       # generated dataset card
 │   └── test_pdf_report.py            # PDF structure/layout/rendering
 └── test_dataset/                     # hand-made end-to-end example dataset
     ├── data.csv
@@ -129,8 +133,10 @@ dataset-doctor/
 ### Entrypoints and orchestration
 
 - `pyproject.toml` defines Python `>=3.12`, package version `0.1.0`, runtime dependencies (`humanize`, `numpy`, `pandas`, `Pillow`, `rich`, `typer`), development dependencies (`pytest`, `ruff`), and the `dataset-doctor = dataset_doctor.cli:main` console script.
-- `src/dataset_doctor/cli.py` creates the Typer app, exposes `version`, and registers `commands.analyze.analyze`.
-- `src/dataset_doctor/commands/analyze.py` owns the user-facing options and coordinates the complete run. It supports console, JSON, HTML, and PDF; sampling; `--exclude` patterns; `--config` threshold overrides; `--label-column` class balance; file output; and `--fail-on none|warning|critical`. Configuration is loaded before scanning so a broken file fails in the first second. PDF requires an output path because its content is binary.
+- `src/dataset_doctor/cli.py` creates the Typer app, exposes `version`, and registers `commands.analyze.analyze` and `commands.document.document`.
+- `src/dataset_doctor/commands/_audit.py` owns the shared scan -> analyze -> evaluate -> build sequence. Keeping it in one place means the audit report and a generated dataset card consume identical measurements. It raises `ConfigError` before reading any file when a threshold file is invalid, and lets an unscannable path raise `OSError`; each command decides how to print those.
+- `src/dataset_doctor/commands/analyze.py` owns the user-facing audit options and renders the report. It supports console, JSON, HTML, and PDF; sampling; `--exclude` patterns; `--config` threshold overrides; `--label-column` class balance; file output; and `--fail-on none|warning|critical`. PDF requires an output path because its content is binary.
+- `src/dataset_doctor/commands/document.py` generates a Markdown dataset card from the same audit. It prints to stdout by default, writes `--output` when asked, and refuses to overwrite an existing file without `--force`. It supports `--title` plus the same scope, threshold, label and sampling options as `analyze`.
 - `scanner/filesystem.py` validates that the path exists and is a directory, recursively enumerates files in stable sorted order, applies the exclude patterns, and collects extension and byte size. It does not read file content. Excluded paths are retained with the pattern that matched them, so the report can state its own scope.
 - `scanner/excludes.py` defines the pattern language: `*` stays within one path component, `**` crosses components, a pattern without `/` is tried against every component, and a path pattern matches any prefix (excluding a folder excludes its subtree). Matching is case-sensitive on every platform.
 
@@ -187,6 +193,7 @@ Checks consume `DatasetInfo` and `ScanResults`; they do not parse files. A new c
 - `reports/console.py` renders the top-level summary, composition, findings, each file's measurements/notes, recommendations, and footer using Rich.
 - `reports/json.py` converts the report to a plain dictionary and pretty JSON document for programmatic use.
 - `reports/html.py` renders a complete self-contained HTML document with summary, composition, findings, expandable file details, recommendations, and footer.
+- `reports/markdown.py` renders a dataset card: overview and honest coverage, composition, file inventory, per-table column/field summaries, NumPy array and image tables, findings with evidence, rule-based next steps, and the run's scope/threshold provenance. Long inventories and wide tables are capped with explicit counts; dataset values are escaped so a pipe cannot break a table.
 - `reports/pdf.py` converts the project's generated HTML into layout blocks and writes a PDF. It has custom text wrapping, page layout, and PDF object writing; no browser runtime is used.
 
 Renderers should remain formatting-only. If a cross-format aggregate is needed, add it to the report model/builder and render it in each output as appropriate.
@@ -206,6 +213,7 @@ uv run dataset-doctor analyze DATASET --format html --output report.html
 uv run dataset-doctor analyze DATASET --format pdf --output report.pdf
 uv run dataset-doctor analyze DATASET --exclude 'raw/**' --config thresholds.toml
 uv run dataset-doctor analyze DATASET --label-column diagnosis
+uv run dataset-doctor document DATASET --output DATASET_CARD.md
 uv run pytest
 uv run ruff check .
 uv run ruff format .
@@ -235,7 +243,7 @@ Put derived aggregates in `reports/builder.py`/`reports/model.py`, then update e
 
 ## Current scope and known limitations
 
-The README describes the current working feature set as scanning; CSV/JSON/image/NumPy analysis; seven quality checks; console, JSON, HTML, and PDF reporting; a CI severity gate; `--exclude` scope control; `--config` threshold overrides; and `--label-column` class balance. Not implemented according to the README: additional formats such as Parquet/HDF5/NIfTI/EDF, byte-level duplicate-file detection, generated dataset documentation, and domain profiles. The README records the MIT license and the GitHub Actions workflow in `.github/workflows/ci.yml`. PyPI publication has not been prepared yet.
+The README describes the current working feature set as scanning; CSV/JSON/image/NumPy analysis; seven quality checks; console, JSON, HTML, PDF and generated Markdown dataset-card reporting; a CI severity gate; `--exclude` scope control; `--config` threshold overrides; and `--label-column` class balance. Not implemented according to the README: additional formats such as Parquet/HDF5/NIfTI/EDF, byte-level duplicate-file detection, and domain profiles. The README records the MIT license and the GitHub Actions workflow in `.github/workflows/ci.yml`. PyPI publication has not been prepared yet.
 
 ## Documentation drift and review notes
 
@@ -247,7 +255,7 @@ The README describes the current working feature set as scanning; CSV/JSON/image
 ## Suggested first files when continuing work
 
 1. Read `README.md` for product goals, constraints, usage, and roadmap.
-2. Read `commands/analyze.py` for end-to-end control flow.
+2. Read `commands/_audit.py` and `commands/analyze.py` for end-to-end control flow.
 3. Read the relevant analyzer/check, then its tests, before changing measurement behavior.
 4. Read `reports/model.py` and `reports/builder.py` before changing report facts or aggregates.
 5. Run the narrowly relevant test file while iterating, then the full suite and Ruff when appropriate.

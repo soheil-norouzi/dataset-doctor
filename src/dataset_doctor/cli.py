@@ -2,6 +2,7 @@ import typer
 
 from dataset_doctor import __version__
 from dataset_doctor.commands import analyze as analyze_command
+from dataset_doctor.commands import document as document_command
 
 app = typer.Typer(
     name="dataset-doctor",
@@ -21,6 +22,7 @@ def version() -> None:
 # ``analyze`` lives in its own module: the command layer is where orchestration
 # belongs, while ``cli.py`` stays an entry point that only wires things up.
 app.command(name="analyze")(analyze_command.analyze)
+app.command(name="document")(document_command.document)
 
 
 def main() -> None:

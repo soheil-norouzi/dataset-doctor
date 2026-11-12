@@ -14,11 +14,12 @@ def test_version_command_reports_the_package_version():
     assert "Dataset Doctor v" in result.stdout
 
 
-def test_help_lists_both_commands():
+def test_help_lists_every_command():
     result = runner.invoke(app, ["--help"])
 
     assert result.exit_code == 0
     assert "analyze" in result.stdout
+    assert "document" in result.stdout
     assert "version" in result.stdout
 
 
@@ -353,3 +354,71 @@ def test_label_balance_thresholds_come_from_the_config_file(tmp_path):
     (finding,) = findings
     assert finding["severity"] == "info"
     assert finding["evidence"]["threshold_pct"] == 95.0
+
+
+def test_document_prints_a_dataset_card(sample_dataset):
+    result = runner.invoke(app, ["document", str(sample_dataset)])
+
+    assert result.exit_code == 0
+    assert result.stdout.startswith("# dataset")
+    assert "## Overview" in result.stdout
+    assert "## Data quality" in result.stdout
+    assert "## Scope and provenance" in result.stdout
+
+
+def test_document_writes_a_markdown_file(sample_dataset, tmp_path):
+    card = tmp_path / "DATASET_CARD.md"
+
+    result = runner.invoke(app, ["document", str(sample_dataset), "--output", str(card)])
+
+    assert result.exit_code == 0
+    assert "Dataset card written to" in result.stdout
+    assert str(card) in result.stdout
+    content = card.read_text(encoding="utf-8")
+    assert content.startswith("# dataset")
+    assert content.endswith("\n")
+    assert not content.endswith("\n\n")
+
+
+def test_document_refuses_to_overwrite_a_hand_written_file(sample_dataset, tmp_path):
+    card = tmp_path / "README.md"
+    card.write_text("hand written\n", encoding="utf-8")
+
+    refused = runner.invoke(app, ["document", str(sample_dataset), "--output", str(card)])
+
+    assert refused.exit_code == 1
+    assert "already exists" in refused.stdout
+    assert card.read_text(encoding="utf-8") == "hand written\n"
+
+    forced = runner.invoke(app, ["document", str(sample_dataset), "--output", str(card), "--force"])
+
+    assert forced.exit_code == 0
+    assert card.read_text(encoding="utf-8").startswith("# dataset")
+
+
+def test_document_uses_the_label_column_and_config(tmp_path):
+    dataset = labeled_dataset(tmp_path, ["control"] * 9 + ["disease"])
+    config = write_thresholds(tmp_path, "[thresholds]\nclass_balance_pct_warning = 85\n")
+
+    result = runner.invoke(
+        app,
+        [
+            "document",
+            str(dataset),
+            "--label-column",
+            "label",
+            "--config",
+            str(config),
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert "label column 'label' holds 2 classes" in result.stdout
+    assert "| class_balance_pct_warning | 85.0 |" in result.stdout
+
+
+def test_document_missing_path_exits_with_an_error(sample_dataset):
+    result = runner.invoke(app, ["document", str(sample_dataset / "nope")])
+
+    assert result.exit_code == 1
+    assert "dataset path does not exist" in result.stdout

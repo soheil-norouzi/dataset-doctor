@@ -12,17 +12,14 @@ from typing import Literal, Optional
 import typer
 from rich.console import Console
 
-from dataset_doctor.analyzers import analyze_file
-from dataset_doctor.models.analysis import ScanResults
+from dataset_doctor.commands._audit import audit_dataset
 from dataset_doctor.models.quality import Severity
-from dataset_doctor.quality import DEFAULT_THRESHOLDS, ConfigError, evaluate, load_thresholds
-from dataset_doctor.reports.builder import build_report
+from dataset_doctor.quality import ConfigError
 from dataset_doctor.reports.console import print_report
 from dataset_doctor.reports.html import render_html_report
 from dataset_doctor.reports.json import render_json_report
 from dataset_doctor.reports.model import DatasetReport
 from dataset_doctor.reports.pdf import render_pdf_report
-from dataset_doctor.scanner.filesystem import scan_dataset
 
 console = Console()
 
@@ -88,37 +85,25 @@ def analyze(
     Analyze a dataset directory and report on its data quality.
     """
     # Configuration is read before the dataset: a broken config should stop the
-    # run immediately, not after minutes of scanning and analyzing.
+    # run immediately, not after minutes of scanning and analyzing. The audit is
+    # assembled once and handed to whichever renderer was requested, so the
+    # console and the file outputs can never disagree about the numbers.
     try:
-        thresholds = load_thresholds(config) if config is not None else DEFAULT_THRESHOLDS
+        report = audit_dataset(
+            path,
+            exclude=exclude,
+            config=config,
+            label_column=label_column,
+            sample_size=sample_size,
+        )
     except ConfigError as error:
         console.print(f"[red]Error:[/red] {error}")
         raise typer.Exit(code=1) from error
-
-    try:
-        dataset = scan_dataset(path, exclude=exclude or [])
     except OSError as error:
         # Only a bad path is fatal. Unreadable files *inside* the dataset are
         # reported as part of the report, so the scan keeps going.
         console.print(f"[red]Error:[/red] {error}")
         raise typer.Exit(code=1) from error
-
-    # Analyzed once, judged once, and assembled into one report that is then
-    # handed to whichever renderer was requested: the console and the file
-    # outputs can never disagree about the numbers.
-    results: ScanResults = [
-        (file, analyze_file(file.path, sample_size=sample_size)) for file in dataset.files
-    ]
-
-    # The quality engine never raises: a failing check arrives as a finding, so
-    # one broken check cannot cost the user the rest of the report.
-    report = build_report(
-        dataset,
-        results,
-        evaluate(dataset, results, thresholds, label_column=label_column or None),
-        thresholds=thresholds,
-        thresholds_source=str(config) if config is not None else None,
-    )
 
     if output_format == "console":
         print_report(console, report)
