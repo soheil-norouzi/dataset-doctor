@@ -53,7 +53,8 @@ Options for `analyze`:
 | --- | --- |
 | `--sample-size N` | Inspect at most `N` rows/values per file (default `1000`, `0` = everything) |
 | `--exclude GLOB` | Skip files matching a pattern; repeat for several patterns (see below) |
-| `--config PATH` | TOML file overriding the quality thresholds (see [Tuning thresholds](#tuning-thresholds)) |
+| `--profile NAME` | Threshold preset: `general`, `vision`, `tabular`, `neuroscience` (see [Domain profiles](#domain-profiles)) |
+| `--config PATH` | TOML file overriding the quality thresholds, on top of any profile (see [Tuning thresholds](#tuning-thresholds)) |
 | `--label-column NAME` | CSV column or JSON field holding class labels (see [Checking class balance](#checking-class-balance)) |
 | `--format console\|json\|html\|pdf` | Report format: human readable output, machine readable JSON, a self-contained HTML page, or a printable PDF (PDF needs `--output`) |
 | `--output PATH` | Write the report to a file instead of printing it |
@@ -211,9 +212,9 @@ touching a parser. Every finding carries the numbers behind it.
 | `metadata` | documentation and metadata files | "no README file found, so the dataset carries no written description" |
 
 Every observation has three parts: a **severity** (`info` = context, `warning` = look before you use
-it, `critical` = probably unusable as it stands), a **category** (the theme, so future profiles can
-filter), and **evidence** - the numbers behind the sentence, included in the JSON report so a claim
-can be checked instead of trusted.
+it, `critical` = probably unusable as it stands), a **category** (the theme of the observation), and
+**evidence** - the numbers behind the sentence, included in the JSON report so a claim can be
+checked instead of trusted.
 
 ### What Dataset Doctor will not do
 
@@ -241,11 +242,36 @@ finding records the threshold that triggered it in its evidence.
 
 Findings are bounded by design: five thousand empty files produce eleven lines, not five thousand.
 
+### Domain profiles
+
+The defaults suit a general dataset. A domain profile is a named starting set of thresholds for a
+common kind of dataset; it changes no measurements and adds no domain-specific checks.
+
+```bash
+dataset-doctor analyze dataset/ --profile vision
+dataset-doctor analyze dataset/ --profile tabular --config thresholds.toml
+```
+
+| Profile | Overrides | Starting point for |
+| --- | --- | --- |
+| `general` | none | any dataset; the tool defaults |
+| `vision` | `min_image_pixels=32`, `image_dominant_share=0.95`, `min_analyzable_share=0.8` | image collections where tiny images, mixed sizes and unreadable files are likely preprocessing problems |
+| `tabular` | `missing_pct_warning=5`, `missing_pct_critical=30`, `duplicate_pct_warning=1`, `duplicate_pct_critical=5`, `min_analyzable_share=0.8` | CSV/JSON tables where missing cells, repeated rows and unreadable files matter sooner |
+| `neuroscience` | `missing_pct_warning=5`, `missing_pct_critical=25`, `duplicate_pct_warning=1`, `duplicate_pct_critical=5`, `documentation_min_files=3`, `coverage_min_files=3`, `min_analyzable_share=0.8` | research studies where structured documentation is expected earlier and missing or repeated records deserve a closer look |
+
+- Precedence is **defaults < profile < `--config`**: a config file overrides only the keys it lists,
+  and the profile's values survive for keys the file does not mention.
+- Unknown profile names are rejected before scanning, with the available profiles listed.
+- Profiles are starting points, not domain verdicts: any value can be overridden with `--config`,
+  and the report records the profile and every effective threshold.
+- They tune existing threshold checks only. `neuroscience` is not a BIDS validator; profiles add no
+  analyzers, checks or metadata magic.
+
 ### Tuning thresholds
 
-The defaults suit a general dataset, but they are judgements, not laws. `--config` reads a TOML file
-whose `[thresholds]` table overrides any subset of the values above; keys you leave out keep their
-default.
+The defaults and profiles are judgements, not laws. `--config` reads a TOML file whose `[thresholds]`
+table overrides any subset of the values above; keys you leave out keep their current value (the
+default, or the chosen profile's).
 
 ```toml
 # thresholds.toml
@@ -267,9 +293,11 @@ dataset-doctor analyze dataset/ --config thresholds.toml
   one-line error before the dataset is scanned.
 - **Unknown sections and keys are rejected**, with the list of valid keys. A typo must not leave a
   threshold at its default while you believe otherwise.
-- The report records what it used: the console header shows `thresholds: defaults` or the config
-  path, and JSON carries `thresholds.source` plus every effective value, so an archived report stays
-  interpretable after the config file is gone.
+- The report records what it used: the console header shows `thresholds: defaults`,
+  `thresholds: configs/thresholds.toml`, `thresholds: profile vision`, or
+  `thresholds: profile vision + configs/thresholds.toml`; JSON carries `thresholds.profile`,
+  `thresholds.source` and every effective value, so an archived report stays interpretable after
+  the config file is gone. Markdown cards name the profile and thresholds in their scope section.
 
 ### Checking class balance
 
@@ -346,8 +374,8 @@ The card contains:
 - a file inventory, one section per tabular file with its columns/fields, and compact tables for
   NumPy arrays and images;
 - every quality observation with its evidence, and the rule-based next steps;
-- the scope: `--exclude` patterns, matched and unmatched, plus the effective thresholds (with the
-  full table when a `--config` file was used).
+- the scope: `--exclude` patterns, matched and unmatched, the quality profile and effective
+  thresholds (with the full table when a profile or a `--config` file set them).
 
 Options for `document`:
 
@@ -357,7 +385,8 @@ Options for `document`:
 | `--force` | Allow overwriting an existing `--output` file |
 | `--title TEXT` | Card heading; defaults to the dataset folder name |
 | `--exclude GLOB` | Leave files out, exactly as in `analyze` |
-| `--config PATH` | Apply the same quality thresholds as `analyze` |
+| `--profile NAME` | Apply the same threshold preset as `analyze` |
+| `--config PATH` | Apply the same quality threshold overrides as `analyze`, after the profile |
 | `--label-column NAME` | Include the class-balance observations for this label column |
 | `--sample-size N` | Analyze at most `N` rows/values per file |
 
@@ -409,7 +438,7 @@ src/dataset_doctor/
 ├── cli.py
 ├── commands/        _audit.py (shared pipeline), analyze.py, document.py
 ├── analyzers/       __init__.py (registry + dispatcher), csv.py, json.py, image.py, numpy.py
-├── quality/         engine.py, base.py, config.py,
+├── quality/         engine.py, base.py, config.py, profiles.py,
 │                    checks/{_helpers,class_balance,coverage,files,missing_values,duplicates,consistency,metadata}.py
 ├── models/          file.py, dataset.py, analysis.py, quality.py
 ├── scanner/         filesystem.py, excludes.py
@@ -441,8 +470,8 @@ image (`image.png`), so that error handling is visible end to end.
 Working today: scanning, four analyzers, seven quality checks, console reporting, JSON export with
 quality findings, self-contained HTML reports, printable PDF reports rendered from that HTML
 (`--format pdf --output report.pdf`), generated Markdown dataset cards (`document`), a CI gate
-(`--fail-on`), `--exclude` scope control, `--config` threshold overrides, `--label-column` class
-balance, and a linted, tested code base.
+(`--fail-on`), `--exclude` scope control, `--profile` domain presets, `--config` threshold overrides,
+`--label-column` class balance, and a linted, tested code base.
 
 Not implemented yet:
 
@@ -450,7 +479,6 @@ Not implemented yet:
 - Duplicate *files* by content. Finding them needs a byte-level pass over the dataset, and a cheap
   hash (size + first kilobyte) would produce false "duplicate" claims - which this tool refuses to
   make. It needs a streaming pass with a size budget, not a shortcut.
-- Domain profiles (`--profile neuroscience`) so that checks can adapt to a field.
 - A published package on PyPI.
 
 ---
@@ -462,7 +490,7 @@ Not implemented yet:
 | 4 | Analyzers, JSON report, tests, linting - done |
 | 5 | Dataset quality engine: integrity, missing values, duplicates, image consistency, metadata, coverage - done |
 | 6 | Reporting: report model + builder, console, JSON, HTML, PDF - done |
-| 7 | Content-level duplicate files, more formats; configurable thresholds, label/class balance and generated dataset cards - done |
+| 7 | Content-level duplicate files, more formats; configurable thresholds, domain profiles, label/class balance and generated dataset cards - done |
 | 8+ | An optional explanation layer on top of the measured facts |
 
 The engine stays deterministic and local-first on purpose: any future language-model layer will only

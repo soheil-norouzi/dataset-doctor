@@ -273,6 +273,121 @@ def test_a_missing_config_file_is_a_clear_error(tmp_path, sample_dataset):
     assert "could not read" in result.stdout
 
 
+def test_profile_changes_the_thresholds_used_for_findings(tmp_path):
+    dataset = tmp_path / "table"
+    dataset.mkdir()
+    # 4 of 10 values in column b are empty: 40% missing. That is a warning
+    # under the defaults (50% critical) but critical under the tabular preset.
+    rows = ["a,b"] + [f"{index}," if index <= 4 else f"{index},x" for index in range(1, 11)]
+    (dataset / "data.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+    default_run = runner.invoke(app, ["analyze", str(dataset), "--format", "json"])
+    profile_run = runner.invoke(
+        app, ["analyze", str(dataset), "--profile", "tabular", "--format", "json"]
+    )
+
+    def column_severity(result):
+        findings = json.loads(result.stdout)["quality"]["findings"]
+        (finding,) = [
+            item
+            for item in findings
+            if item["check"] == "missing_values" and item["evidence"].get("name") == "b"
+        ]
+        return finding["severity"]
+
+    assert default_run.exit_code == 0
+    assert profile_run.exit_code == 0
+    assert column_severity(default_run) == "warning"
+    assert column_severity(profile_run) == "critical"
+
+
+def test_profile_is_recorded_in_json_and_the_console(sample_dataset):
+    result = runner.invoke(
+        app, ["analyze", str(sample_dataset), "--profile", "vision", "--format", "json"]
+    )
+
+    assert result.exit_code == 0
+    thresholds = json.loads(result.stdout)["thresholds"]
+    assert thresholds["profile"] == "vision"
+    assert thresholds["source"] is None
+    assert thresholds["values"]["min_image_pixels"] == 32
+    assert thresholds["values"]["image_dominant_share"] == 0.95
+
+    console = runner.invoke(app, ["analyze", str(sample_dataset), "--profile", "vision"])
+    assert console.exit_code == 0
+    assert "thresholds: profile vision" in console.stdout
+
+
+def test_config_overrides_profile_and_keeps_its_other_values(tmp_path, sample_dataset):
+    config = write_thresholds(tmp_path, "[thresholds]\nmax_named_files = 1\n")
+
+    result = runner.invoke(
+        app,
+        [
+            "analyze",
+            str(sample_dataset),
+            "--profile",
+            "vision",
+            "--config",
+            str(config),
+            "--format",
+            "json",
+        ],
+    )
+
+    assert result.exit_code == 0
+    thresholds = json.loads(result.stdout)["thresholds"]
+    assert thresholds["profile"] == "vision"
+    assert thresholds["source"] == str(config)
+    assert thresholds["values"]["max_named_files"] == 1
+    assert thresholds["values"]["min_image_pixels"] == 32
+
+
+def test_an_unknown_profile_is_a_clear_error_before_scanning(tmp_path):
+    result = runner.invoke(
+        app,
+        ["analyze", str(tmp_path / "missing"), "--profile", "neuro"],
+    )
+
+    assert result.exit_code == 1
+    assert "unknown profile 'neuro'" in result.stdout
+    assert "neuroscience" in result.stdout
+    assert "does not exist" not in result.stdout
+
+
+def test_document_uses_the_profile_and_config_precedence(tmp_path):
+    dataset = labeled_dataset(tmp_path, ["control"] * 9 + ["disease"])
+    config = write_thresholds(tmp_path, "[thresholds]\nmax_named_files = 1\n")
+
+    result = runner.invoke(
+        app,
+        [
+            "document",
+            str(dataset),
+            "--profile",
+            "tabular",
+            "--config",
+            str(config),
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert "- **Quality profile:** `tabular`." in result.stdout
+    assert (
+        f"- **Quality thresholds:** `{config}` on top of the `tabular` profile "
+        "(recorded below)." in result.stdout
+    )
+    assert "| missing_pct_warning | 5.0 |" in result.stdout
+    assert "| max_named_files | 1 |" in result.stdout
+
+
+def test_document_rejects_an_unknown_profile(sample_dataset):
+    result = runner.invoke(app, ["document", str(sample_dataset), "--profile", "bogus"])
+
+    assert result.exit_code == 1
+    assert "unknown profile" in result.stdout
+
+
 def labeled_dataset(tmp_path, rows):
     """A tiny dataset whose label column has the distribution the test needs."""
     dataset = tmp_path / "labeled"

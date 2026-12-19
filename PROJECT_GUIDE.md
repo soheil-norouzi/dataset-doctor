@@ -1,6 +1,6 @@
 # Dataset Doctor — Project Structure and Continuation Guide
 
-This guide reflects the repository as inspected on 2026-11-04. It describes the current implementation and its boundaries so a contributor or coding assistant can orient themselves before changing code.
+This guide reflects the repository as inspected on 2026-12-20. It describes the current implementation and its boundaries so a contributor or coding assistant can orient themselves before changing code.
 
 ## Project at a glance
 
@@ -71,6 +71,7 @@ dataset-doctor/
 │       │   ├── __init__.py           # public evaluate() convenience API
 │       │   ├── base.py               # QualityCheck contract
 │       │   ├── config.py             # QualityThresholds defaults, validation, and TOML loading
+│       │   ├── profiles.py           # domain threshold presets and config/profile resolution
 │       │   ├── engine.py             # executes checks, captures check errors, orders findings
 │       │   └── checks/
 │       │       ├── __init__.py       # explicit default check registration/order
@@ -106,6 +107,7 @@ dataset-doctor/
 │   ├── test_models.py                # core data models
 │   ├── test_quality_models.py        # findings and quality report models
 │   ├── test_quality_config.py        # threshold defaults, TOML overrides and rejection
+│   ├── test_quality_profiles.py      # domain presets, validation and config precedence
 │   ├── test_quality_engine.py        # check orchestration and ordering
 │   ├── test_quality_checks_files.py  # file integrity check
 │   ├── test_quality_checks_missing_values.py # missingness check
@@ -134,9 +136,9 @@ dataset-doctor/
 
 - `pyproject.toml` defines Python `>=3.12`, package version `0.1.0`, runtime dependencies (`humanize`, `numpy`, `pandas`, `Pillow`, `rich`, `typer`), development dependencies (`pytest`, `ruff`), and the `dataset-doctor = dataset_doctor.cli:main` console script.
 - `src/dataset_doctor/cli.py` creates the Typer app, exposes `version`, and registers `commands.analyze.analyze` and `commands.document.document`.
-- `src/dataset_doctor/commands/_audit.py` owns the shared scan -> analyze -> evaluate -> build sequence. Keeping it in one place means the audit report and a generated dataset card consume identical measurements. It raises `ConfigError` before reading any file when a threshold file is invalid, and lets an unscannable path raise `OSError`; each command decides how to print those.
-- `src/dataset_doctor/commands/analyze.py` owns the user-facing audit options and renders the report. It supports console, JSON, HTML, and PDF; sampling; `--exclude` patterns; `--config` threshold overrides; `--label-column` class balance; file output; and `--fail-on none|warning|critical`. PDF requires an output path because its content is binary.
-- `src/dataset_doctor/commands/document.py` generates a Markdown dataset card from the same audit. It prints to stdout by default, writes `--output` when asked, and refuses to overwrite an existing file without `--force`. It supports `--title` plus the same scope, threshold, label and sampling options as `analyze`.
+- `src/dataset_doctor/commands/_audit.py` owns the shared scan -> analyze -> evaluate -> build sequence. Keeping it in one place means the audit report and a generated dataset card consume identical measurements. It resolves the profile and threshold file before reading any file, raising `ConfigError` for an unknown profile or invalid threshold file, and lets an unscannable path raise `OSError`; each command decides how to print those.
+- `src/dataset_doctor/commands/analyze.py` owns the user-facing audit options and renders the report. It supports console, JSON, HTML, and PDF; sampling; `--exclude` patterns; `--profile` domain presets; `--config` threshold overrides; `--label-column` class balance; file output; and `--fail-on none|warning|critical`. PDF requires an output path because its content is binary.
+- `src/dataset_doctor/commands/document.py` generates a Markdown dataset card from the same audit. It prints to stdout by default, writes `--output` when asked, and refuses to overwrite an existing file without `--force`. It supports `--title` plus the same profile, scope, threshold, label and sampling options as `analyze`.
 - `scanner/filesystem.py` validates that the path exists and is a directory, recursively enumerates files in stable sorted order, applies the exclude patterns, and collects extension and byte size. It does not read file content. Excluded paths are retained with the pattern that matched them, so the report can state its own scope.
 - `scanner/excludes.py` defines the pattern language: `*` stays within one path component, `**` crosses components, a pattern without `/` is tried against every component, and a path pattern matches any prefix (excluding a folder excludes its subtree). Matching is case-sensitive on every platform.
 
@@ -170,7 +172,9 @@ Analyzer responsibilities:
 
 `quality/config.py` centralizes thresholds. Defaults include missingness warning/critical at 10%/50%, duplicate warning/critical at 5%/20%, label-balance warning/critical at 80%/95%, minimum image dimension 16 pixels, dominant image-size share 90%, documentation and coverage minimum dataset sizes of 10 files, minimum analyzable share 50%, and bounded finding lists. Configuration validates warning/critical order, percentage ranges (0-100), share ranges (0-1, excluding 0), and non-negative counts; `bool` is rejected as a number.
 
-`load_thresholds(path)` reads TOML and applies only the keys present in a single `[thresholds]` table, so a config may override one value or all of them. Unknown sections and keys, wrong types, invalid TOML, and unreadable files raise `ConfigError` with the file and offending key named. `thresholds_from_mapping()` exposes the same validation for tests and other callers. The effective values and the config path travel into the report (`thresholds`, `thresholds_source`), so a report stays interpretable after the file is gone.
+`load_thresholds(path)` reads TOML and applies only the keys present in a single `[thresholds]` table over a base (the defaults or a profile's values), so a config may override one value or all of them. Unknown sections and keys, wrong types, invalid TOML, and unreadable files raise `ConfigError` with the file and offending key named. `thresholds_from_mapping()` exposes the same validation for tests and other callers. The effective values and the config path travel into the report (`thresholds`, `thresholds_source`), so a report stays interpretable after the file is gone.
+
+`quality/profiles.py` defines the built-in threshold presets (`general`, `vision`, `tabular`, `neuroscience`) as small named override sets with a one-line rationale. `get_profile()` resolves `None` to `general` and rejects unknown names with `ConfigError` listing the available profiles. `resolve_thresholds(profile=..., config=...)` returns `(thresholds, profile_name, thresholds_source)` and enforces **defaults < profile < `--config`**: the config loader uses the profile's `QualityThresholds` as its base, so explicit config keys win and unmentioned profile values remain. Profiles tune existing thresholds only; they add no analyzers, checks or automatic fixes.
 
 `quality/checks/__init__.py` explicitly sets the run order. `quality/engine.py` isolates failures per check by converting an exception into a critical `internal` finding, then gives results a stable severity/category/path/message ordering. `ClassBalanceCheck` is registered only when `label_column` is passed to `evaluate()`/`QualityEngine`; without a label there is nothing to balance and guessing one would be a silent assumption.
 
@@ -187,13 +191,13 @@ Checks consume `DatasetInfo` and `ScanResults`; they do not parse files. A new c
 
 ### Reports
 
-- `reports/model.py` defines the canonical immutable `DatasetReport` and nested summary/composition/file/statistics/recommendation models, including exclusion scope (`exclude_patterns`, `excluded_examples`, `unmatched_patterns`) and threshold provenance (`thresholds`, `thresholds_source`). `REPORT_VERSION` tracks the report contract.
+- `reports/model.py` defines the canonical immutable `DatasetReport` and nested summary/composition/file/statistics/recommendation models, including exclusion scope (`exclude_patterns`, `excluded_examples`, `unmatched_patterns`), threshold provenance (`thresholds`, `thresholds_source`, `profile`) and the shared `thresholds_provenance` label. `REPORT_VERSION` tracks the report contract.
 - `reports/builder.py` joins scanned files to analyses and findings and computes summary counts, composition ordering, category/severity counts, analyzed share, largest files, excluded counts and examples, effective threshold values, recommendations, and dataset display name.
 - `reports/recommendations.py` maps structured evidence to deterministic, rule-based actions. It does not create new findings or alter data.
 - `reports/console.py` renders the top-level summary, composition, findings, each file's measurements/notes, recommendations, and footer using Rich.
-- `reports/json.py` converts the report to a plain dictionary and pretty JSON document for programmatic use.
+- `reports/json.py` converts the report to a plain dictionary and pretty JSON document for programmatic use; `thresholds` carries `profile`, `source` and `values`.
 - `reports/html.py` renders a complete self-contained HTML document with summary, composition, findings, expandable file details, recommendations, and footer.
-- `reports/markdown.py` renders a dataset card: overview and honest coverage, composition, file inventory, per-table column/field summaries, NumPy array and image tables, findings with evidence, rule-based next steps, and the run's scope/threshold provenance. Long inventories and wide tables are capped with explicit counts; dataset values are escaped so a pipe cannot break a table.
+- `reports/markdown.py` renders a dataset card: overview and honest coverage, composition, file inventory, per-table column/field summaries, NumPy array and image tables, findings with evidence, rule-based next steps, and the run's scope/profile/threshold provenance. Long inventories and wide tables are capped with explicit counts; dataset values are escaped so a pipe cannot break a table.
 - `reports/pdf.py` converts the project's generated HTML into layout blocks and writes a PDF. It has custom text wrapping, page layout, and PDF object writing; no browser runtime is used.
 
 Renderers should remain formatting-only. If a cross-format aggregate is needed, add it to the report model/builder and render it in each output as appropriate.
@@ -212,8 +216,10 @@ uv run dataset-doctor analyze DATASET --format json --output report.json
 uv run dataset-doctor analyze DATASET --format html --output report.html
 uv run dataset-doctor analyze DATASET --format pdf --output report.pdf
 uv run dataset-doctor analyze DATASET --exclude 'raw/**' --config thresholds.toml
+uv run dataset-doctor analyze DATASET --profile vision
+uv run dataset-doctor analyze DATASET --profile tabular --config thresholds.toml
 uv run dataset-doctor analyze DATASET --label-column diagnosis
-uv run dataset-doctor document DATASET --output DATASET_CARD.md
+uv run dataset-doctor document DATASET --profile neuroscience --output DATASET_CARD.md
 uv run pytest
 uv run ruff check .
 uv run ruff format .
@@ -243,7 +249,7 @@ Put derived aggregates in `reports/builder.py`/`reports/model.py`, then update e
 
 ## Current scope and known limitations
 
-The README describes the current working feature set as scanning; CSV/JSON/image/NumPy analysis; seven quality checks; console, JSON, HTML, PDF and generated Markdown dataset-card reporting; a CI severity gate; `--exclude` scope control; `--config` threshold overrides; and `--label-column` class balance. Not implemented according to the README: additional formats such as Parquet/HDF5/NIfTI/EDF, byte-level duplicate-file detection, and domain profiles. The README records the MIT license and the GitHub Actions workflow in `.github/workflows/ci.yml`. PyPI publication has not been prepared yet.
+The README describes the current working feature set as scanning; CSV/JSON/image/NumPy analysis; seven quality checks; console, JSON, HTML, PDF and generated Markdown dataset-card reporting; a CI severity gate; `--exclude` scope control; `--profile` domain presets; `--config` threshold overrides; and `--label-column` class balance. Not implemented according to the README: additional formats such as Parquet/HDF5/NIfTI/EDF and byte-level duplicate-file detection. The README records the MIT license and the GitHub Actions workflow in `.github/workflows/ci.yml`. PyPI publication has not been prepared yet.
 
 ## Documentation drift and review notes
 

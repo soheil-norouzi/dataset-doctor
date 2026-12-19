@@ -22,6 +22,7 @@ def report_for(
     sample_size=1000,
     thresholds=None,
     thresholds_source=None,
+    profile=None,
     exclude=None,
 ):
     """A report built the way the command layer builds one."""
@@ -33,6 +34,7 @@ def report_for(
         evaluate(dataset, results, thresholds, label_column=label_column),
         thresholds=thresholds or DEFAULT_THRESHOLDS,
         thresholds_source=thresholds_source,
+        profile=profile,
     )
 
 
@@ -112,6 +114,7 @@ def test_markdown_card_records_its_scope(tmp_path):
     assert "## Scope and provenance" in card
     assert "- **Excluded:** 1 file matched `*.tmp`. Examples: `junk.tmp`." in card
     assert "- **Unmatched patterns:** `*.log` matched no file." in card
+    assert "- **Quality profile:** default (`general`)." in card
     assert "- **Quality thresholds:** the tool defaults." in card
 
 
@@ -126,6 +129,42 @@ def test_markdown_card_records_a_threshold_file_and_its_values(tmp_path):
     assert "- **Quality thresholds:** `thresholds.toml` (recorded below)." in card
     assert "### Effective thresholds" in card
     assert "| class_balance_pct_warning | 95.0 |" in card
+
+
+def test_markdown_card_records_a_profile_and_its_effective_thresholds(tmp_path):
+    (tmp_path / "data.csv").write_text("a\n1\n", encoding="utf-8")
+    thresholds = QualityThresholds(
+        missing_pct_warning=5.0,
+        missing_pct_critical=30.0,
+        duplicate_pct_warning=1.0,
+        duplicate_pct_critical=5.0,
+        min_analyzable_share=0.8,
+    )
+
+    card = render_markdown_report(report_for(tmp_path, thresholds=thresholds, profile="tabular"))
+
+    assert "- **Quality profile:** `tabular`." in card
+    assert "- **Quality thresholds:** the `tabular` profile (recorded below)." in card
+    assert "### Effective thresholds" in card
+    assert "| missing_pct_warning | 5.0 |" in card
+
+
+def test_markdown_card_records_config_applied_over_a_profile(tmp_path):
+    (tmp_path / "data.csv").write_text("a\n1\n", encoding="utf-8")
+
+    card = render_markdown_report(
+        report_for(
+            tmp_path,
+            thresholds=QualityThresholds(missing_pct_warning=5.0),
+            thresholds_source="thresholds.toml",
+            profile="tabular",
+        )
+    )
+
+    assert (
+        "- **Quality thresholds:** `thresholds.toml` on top of the `tabular` profile "
+        "(recorded below)." in card
+    )
 
 
 def test_markdown_card_survives_an_empty_dataset(tmp_path):

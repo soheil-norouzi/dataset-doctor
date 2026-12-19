@@ -29,6 +29,13 @@ from dataset_doctor.quality.config import (
     load_thresholds,
 )
 from dataset_doctor.quality.engine import QualityEngine
+from dataset_doctor.quality.profiles import (
+    DEFAULT_PROFILE_NAME,
+    PROFILES,
+    Profile,
+    get_profile,
+    resolve_thresholds,
+)
 
 
 def evaluate(
@@ -44,10 +51,13 @@ def evaluate(
 
 
 __all__ = [
+    "DEFAULT_PROFILE_NAME",
     "DEFAULT_THRESHOLDS",
+    "PROFILES",
     "SEVERITY_ORDER",
     "Category",
     "ConfigError",
+    "Profile",
     "QualityCheck",
     "QualityEngine",
     "QualityFinding",
@@ -57,5 +67,7 @@ __all__ = [
     "Severity",
     "default_checks",
     "evaluate",
+    "get_profile",
     "load_thresholds",
+    "resolve_thresholds",
 ]

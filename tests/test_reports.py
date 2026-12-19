@@ -295,7 +295,7 @@ def test_json_report_lists_rule_based_recommendations(sample_dataset):
     )
 
 
-def report_with_thresholds(path, thresholds, source):
+def report_with_thresholds(path, thresholds, source, *, profile=None):
     """A report built with an explicit threshold set and provenance."""
     dataset = scan_dataset(path)
     results = analyze_all(dataset)
@@ -305,6 +305,7 @@ def report_with_thresholds(path, thresholds, source):
         evaluate(dataset, results, thresholds),
         thresholds=thresholds,
         thresholds_source=source,
+        profile=profile,
     )
 
 
@@ -312,6 +313,7 @@ def test_json_report_records_the_effective_thresholds(sample_dataset):
     """The document quotes the values, not only the file name they came from."""
     thresholds = build(sample_dataset)["thresholds"]
 
+    assert thresholds["profile"] is None
     assert thresholds["source"] is None
     assert thresholds["values"] == {
         field.name: getattr(DEFAULT_THRESHOLDS, field.name) for field in fields(QualityThresholds)
@@ -348,3 +350,31 @@ def test_console_header_names_the_config_file(sample_dataset):
     print_report(console, report)
 
     assert "thresholds: configs/thresholds.toml" in console.export_text()
+
+
+def test_json_report_records_a_profile_and_its_values(sample_dataset):
+    report = report_with_thresholds(
+        sample_dataset,
+        QualityThresholds(min_image_pixels=32),
+        None,
+        profile="vision",
+    )
+
+    thresholds = build_document(report)["thresholds"]
+    assert thresholds["profile"] == "vision"
+    assert thresholds["source"] is None
+    assert thresholds["values"]["min_image_pixels"] == 32
+
+
+def test_console_header_names_a_profile_and_a_config_file(sample_dataset):
+    report = report_with_thresholds(
+        sample_dataset,
+        QualityThresholds(min_image_pixels=32, max_named_files=3),
+        "configs/thresholds.toml",
+        profile="vision",
+    )
+    console = Console(width=200, record=True)
+
+    print_report(console, report)
+
+    assert "thresholds: profile vision + configs/thresholds.toml" in console.export_text()

@@ -138,7 +138,7 @@ def _masthead(report: DatasetReport) -> str:
         ("Generated", report.generated_at.strftime("%Y-%m-%d %H:%M:%S %Z").strip()),
         ("Tool", f"dataset-doctor {report.tool_version}"),
         ("Report version", str(report.report_version)),
-        ("Thresholds", report.thresholds_source or "defaults"),
+        ("Thresholds", report.thresholds_provenance),
     ]
     rows = "".join(f"<dt>{_e(label)}</dt><dd>{_e(value)}</dd>" for label, value in meta)
     return (

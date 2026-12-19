@@ -222,7 +222,7 @@ def test_html_report_prints_a_printable_stylesheet(sample_dataset):
     assert "@page" not in page  # margins stay with the browser, not with us
 
 
-def report_with_thresholds(path, thresholds, source):
+def report_with_thresholds(path, thresholds, source, *, profile=None):
     """A report built with an explicit threshold set and provenance."""
     dataset = scan_dataset(path)
     results = [(file, analyze_file(file.path)) for file in dataset.files]
@@ -232,6 +232,7 @@ def report_with_thresholds(path, thresholds, source):
         evaluate(dataset, results, thresholds),
         thresholds=thresholds,
         thresholds_source=source,
+        profile=profile,
     )
 
 
@@ -250,3 +251,16 @@ def test_html_report_states_the_config_file(sample_dataset):
     page = render_html_report(report)
 
     assert "configs/thresholds.toml" in page
+
+
+def test_html_report_states_a_profile_and_config_file(sample_dataset):
+    report = report_with_thresholds(
+        sample_dataset,
+        QualityThresholds(min_image_pixels=32, max_named_files=3),
+        "configs/thresholds.toml",
+        profile="vision",
+    )
+
+    page = render_html_report(report)
+
+    assert "profile vision + configs/thresholds.toml" in page

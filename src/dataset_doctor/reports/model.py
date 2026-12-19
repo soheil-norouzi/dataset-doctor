@@ -186,8 +186,24 @@ class DatasetReport:
     unmatched_patterns: tuple[str, ...] = ()
     thresholds: tuple[tuple[str, float], ...] = ()
     thresholds_source: str | None = None
+    profile: str | None = None
 
     # -- convenience accessors, so renderers never re-derive structure --------
+
+    @property
+    def thresholds_provenance(self) -> str:
+        """
+        One compact label naming which preset and/or file produced the limits.
+
+        Kept here so the console header and HTML meta line cannot describe the
+        same run differently. ``defaults`` means no profile and no config file.
+        """
+        parts: list[str] = []
+        if self.profile is not None:
+            parts.append(f"profile {self.profile}")
+        if self.thresholds_source is not None:
+            parts.append(self.thresholds_source)
+        return " + ".join(parts) if parts else "defaults"
 
     @property
     def findings(self) -> tuple[QualityFinding, ...]:

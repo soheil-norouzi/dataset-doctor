@@ -20,6 +20,8 @@ A ``--config`` file is TOML with one ``[thresholds]`` table::
 
 Keys that do not exist are rejected rather than ignored: a typo must not
 silently leave a threshold at its default while the reader believes otherwise.
+A domain profile (see :mod:`dataset_doctor.quality.profiles`) supplies a base
+other than the defaults; explicit config keys override it and the rest survive.
 """
 
 import tomllib
@@ -151,14 +153,17 @@ class QualityThresholds:
 DEFAULT_THRESHOLDS = QualityThresholds()
 
 
-def load_thresholds(path: Path) -> QualityThresholds:
+def load_thresholds(
+    path: Path, *, base: QualityThresholds = DEFAULT_THRESHOLDS
+) -> QualityThresholds:
     """
     Read a TOML thresholds file and return the result.
 
-    The file *overrides* defaults; it does not have to list every key. Absence of
-    a key means "keep the default", which keeps small config files small. The
-    file, however, must exist, be valid TOML, and define ``[thresholds]``: an
-    empty or misspelled file is a mistake, not "use defaults".
+    The file *overrides* ``base`` (the defaults, or a domain profile's values);
+    it does not have to list every key. Absence of a key means "keep the base",
+    which keeps small config files small. The file, however, must exist, be
+    valid TOML, and define ``[thresholds]``: an empty or misspelled file is a
+    mistake, not "use defaults".
     """
     try:
         with Path(path).open("rb") as handle:
@@ -168,13 +173,14 @@ def load_thresholds(path: Path) -> QualityThresholds:
     except tomllib.TOMLDecodeError as error:
         raise ConfigError(f"{path} is not valid TOML: {error}") from error
 
-    return thresholds_from_mapping(data, source=str(path))
+    return thresholds_from_mapping(data, source=str(path), base=base)
 
 
 def thresholds_from_mapping(
     data: Mapping[str, Any],
     *,
     source: str,
+    base: QualityThresholds = DEFAULT_THRESHOLDS,
 ) -> QualityThresholds:
     """Validate one parsed document and build the thresholds it describes."""
     unknown_sections = sorted(set(data) - {CONFIG_SECTION})
@@ -199,7 +205,7 @@ def thresholds_from_mapping(
         valid = ", ".join(sorted(known))
         raise ConfigError(f"{source}: unknown threshold(s) {listed}. Valid keys: {valid}")
 
-    checked: dict[str, float | int] = {}
+    merged = {field.name: getattr(base, field.name) for field in fields(QualityThresholds)}
     for name, value in values.items():
         # bool is an int subclass, and `max_named_files = true` is a typo, not 1.
         if isinstance(value, bool):
@@ -207,13 +213,13 @@ def thresholds_from_mapping(
         if name in _COUNT_FIELDS:
             if not isinstance(value, int):
                 raise ConfigError(f"{source}: {name} must be an integer, got {value!r}")
-            checked[name] = value
+            merged[name] = value
         else:
             if not isinstance(value, (int, float)):
                 raise ConfigError(f"{source}: {name} must be a number, got {value!r}")
-            checked[name] = float(value)
+            merged[name] = float(value)
 
     try:
-        return QualityThresholds(**checked)
+        return QualityThresholds(**merged)
     except ValueError as error:
         raise ConfigError(f"{source}: {error}") from error

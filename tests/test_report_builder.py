@@ -403,9 +403,30 @@ def test_builder_records_the_default_thresholds():
     report = build(dataset_of(*files), [(files[0], csv_analysis())])
 
     assert report.thresholds_source is None
+    assert report.profile is None
+    assert report.thresholds_provenance == "defaults"
     assert dict(report.thresholds) == {
         field.name: getattr(DEFAULT_THRESHOLDS, field.name) for field in fields(QualityThresholds)
     }
+
+
+def test_builder_records_the_profile_and_config_provenance():
+    files = (make_file("a.csv"),)
+    thresholds = QualityThresholds(min_image_pixels=32, max_named_files=3)
+
+    report = ReportBuilder(
+        generated_at=FIXED,
+        tool_version="9.9.9",
+        thresholds=thresholds,
+        thresholds_source="configs/thresholds.toml",
+        profile="vision",
+    ).build(dataset_of(*files), [(files[0], csv_analysis())], QualityReport())
+
+    assert report.profile == "vision"
+    assert report.thresholds_provenance == "profile vision + configs/thresholds.toml"
+    values = dict(report.thresholds)
+    assert values["min_image_pixels"] == 32
+    assert values["max_named_files"] == 3
 
 
 def test_builder_keeps_thresholds_in_declaration_order():

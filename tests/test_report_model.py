@@ -6,6 +6,7 @@ delegation and immutability - rather than any particular output format. While
 these hold, console, JSON, HTML and PDF can all trust the model they are given.
 """
 
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -180,3 +181,15 @@ def test_report_exposes_the_statistics_it_was_built_with():
     assert report.statistics.analyzed_share_pct == 33.33
     assert report.statistics.format_count == 3
     assert report.statistics.category_counts["integrity"] == 1
+
+
+def test_threshold_provenance_label_names_profile_and_config():
+    report = make_report()
+
+    assert report.thresholds_provenance == "defaults"
+    assert replace(report, profile="vision").thresholds_provenance == "profile vision"
+    assert replace(report, thresholds_source="thresholds.toml").thresholds_provenance == (
+        "thresholds.toml"
+    )
+    both = replace(report, profile="vision", thresholds_source="thresholds.toml")
+    assert both.thresholds_provenance == "profile vision + thresholds.toml"

@@ -36,12 +36,20 @@ def document(
             "folders, and a pattern without '/' also matches any file or folder name."
         ),
     ),
+    profile: Optional[str] = typer.Option(
+        None,
+        "--profile",
+        help=(
+            "Threshold preset for a domain: general, vision, tabular, neuroscience. "
+            "A --config file overrides the preset; unknown names are rejected."
+        ),
+    ),
     config: Optional[Path] = typer.Option(
         None,
         "--config",
         "-c",
         help=(
-            "TOML file with a 'thresholds' table overriding the default quality limits. "
+            "TOML file with a 'thresholds' table overriding the profile's quality limits. "
             "Unknown keys are rejected so a typo cannot be ignored."
         ),
     ),
@@ -86,6 +94,7 @@ def document(
         report = audit_dataset(
             path,
             exclude=exclude,
+            profile=profile,
             config=config,
             label_column=label_column,
             sample_size=sample_size,

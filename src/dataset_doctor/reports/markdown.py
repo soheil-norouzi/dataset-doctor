@@ -424,11 +424,26 @@ def _scope(report: DatasetReport) -> list[str]:
         patterns = ", ".join(f"`{pattern}`" for pattern in report.unmatched_patterns)
         lines.append(f"- **Unmatched patterns:** {patterns} matched no file.")
 
+    if report.profile is None:
+        lines.append("- **Quality profile:** default (`general`).")
+    else:
+        lines.append(f"- **Quality profile:** `{report.profile}`.")
+
     source = report.thresholds_source
     if source is None:
-        lines.append("- **Quality thresholds:** the tool defaults.")
-    else:
+        if report.profile is None:
+            lines.append("- **Quality thresholds:** the tool defaults.")
+        else:
+            lines.append(
+                f"- **Quality thresholds:** the `{report.profile}` profile (recorded below)."
+            )
+    elif report.profile is None:
         lines.append(f"- **Quality thresholds:** `{source}` (recorded below).")
+    else:
+        lines.append(
+            f"- **Quality thresholds:** `{source}` on top of the "
+            f"`{report.profile}` profile (recorded below)."
+        )
 
     lines.append(
         f"- **Audit:** Dataset Doctor v{report.tool_version}, report version "
@@ -436,7 +451,7 @@ def _scope(report: DatasetReport) -> list[str]:
     )
     lines.append("")
 
-    if source is not None and report.thresholds:
+    if (source is not None or report.profile is not None) and report.thresholds:
         rows = [(_cell(name), _cell(value)) for name, value in report.thresholds]
         lines += ["### Effective thresholds", "", _table(("Threshold", "Value"), rows), ""]
     return lines

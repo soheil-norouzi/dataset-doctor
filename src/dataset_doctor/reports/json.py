@@ -50,10 +50,11 @@ def build_document(report: DatasetReport) -> dict[str, Any]:
                 for row in report.composition
             },
         },
-        # Provenance: which file, if any, overrode the defaults, and the values
-        # that actually produced the findings. A report must stay interpretable
-        # after the config file it was made with is gone.
+        # Provenance: which preset and/or file overrode the defaults, and the
+        # values that actually produced the findings. A report must stay
+        # interpretable after the profile or config file is gone.
         "thresholds": {
+            "profile": report.profile,
             "source": report.thresholds_source,
             "values": dict(report.thresholds),
         },

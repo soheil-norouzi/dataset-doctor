@@ -175,3 +175,18 @@ def test_inverted_class_balance_thresholds_are_rejected():
             {"thresholds": {"class_balance_pct_warning": 99, "class_balance_pct_critical": 90}},
             source="t.toml",
         )
+
+
+def test_a_config_overrides_a_base_threshold_set():
+    """Profiles pass their values as the base; unmentioned keys must survive."""
+    base = QualityThresholds(missing_pct_warning=5.0, missing_pct_critical=25.0)
+
+    thresholds = thresholds_from_mapping(
+        {"thresholds": {"missing_pct_warning": 10}},
+        source="t.toml",
+        base=base,
+    )
+
+    assert thresholds.missing_pct_warning == 10.0
+    assert thresholds.missing_pct_critical == 25.0
+    assert thresholds.duplicate_pct_warning == DEFAULT_THRESHOLDS.duplicate_pct_warning

@@ -62,12 +62,14 @@ class ReportBuilder:
         recommender: Callable[[QualityReport], tuple[Recommendation, ...]] = recommendations_for,
         thresholds: QualityThresholds = DEFAULT_THRESHOLDS,
         thresholds_source: str | None = None,
+        profile: str | None = None,
     ) -> None:
         self._generated_at = generated_at
         self._tool_version = tool_version
         self._recommender = recommender
         self._thresholds = thresholds
         self._thresholds_source = thresholds_source
+        self._profile = profile
 
     def build(
         self,
@@ -95,6 +97,7 @@ class ReportBuilder:
             unmatched_patterns=dataset.unmatched_patterns,
             thresholds=_threshold_values(self._thresholds),
             thresholds_source=self._thresholds_source,
+            profile=self._profile,
         )
 
 
@@ -108,6 +111,7 @@ def build_report(
     recommender: Callable[[QualityReport], tuple[Recommendation, ...]] = recommendations_for,
     thresholds: QualityThresholds = DEFAULT_THRESHOLDS,
     thresholds_source: str | None = None,
+    profile: str | None = None,
 ) -> DatasetReport:
     """Convenience wrapper for the common case: one call, default options."""
     return ReportBuilder(
@@ -116,6 +120,7 @@ def build_report(
         recommender=recommender,
         thresholds=thresholds,
         thresholds_source=thresholds_source,
+        profile=profile,
     ).build(dataset, analyses, quality)
 
 
