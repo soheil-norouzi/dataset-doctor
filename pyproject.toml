@@ -1,5 +1,8 @@
 [project]
-name = "dataset-doctor"
+# The PyPI distribution name differs from the command on purpose: the
+# `dataset-doctor` name on PyPI belongs to an unrelated project. The installed
+# command stays `dataset-doctor` and the import package stays `dataset_doctor`.
+name = "dataset-doctor-cli"
 version = "0.1.0"
 description = "Scientific dataset inspection and quality analysis CLI."
 readme = "README.md"
@@ -41,6 +44,14 @@ Issues = "https://github.com/soheil-norouzi/dataset-doctor/issues"
 [build-system]
 requires = ["uv_build>=0.12.13,<0.13.0"]
 build-backend = "uv_build"
+
+# The distribution is `dataset-doctor-cli`, but the import package keeps its
+# original name. Without this, uv_build would look for `dataset_doctor_cli`.
+[tool.uv.build-backend]
+module-name = "dataset_doctor"
+module-root = "src"
+# Ship the changelog and JSON contract in the sdist (not the importable wheel).
+source-include = ["CHANGELOG.md", "docs/**"]
 
 [dependency-groups]
 dev = [

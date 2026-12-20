@@ -23,17 +23,30 @@ Nobody should have to write a throwaway script to answer these.
 
 ## Installation
 
-Dataset Doctor is a Python package (Python 3.12+) managed with [uv](https://docs.astral.sh/uv/).
+Dataset Doctor is a Python package (Python 3.12+). It is distributed on PyPI as
+**`dataset-doctor-cli`** - the name `dataset-doctor` on PyPI belongs to an unrelated project -
+while the installed command is still `dataset-doctor`.
+
+```bash
+pip install dataset-doctor-cli
+# or install it as an isolated command-line tool
+uv tool install dataset-doctor-cli
+# or run it without installing
+uvx --from dataset-doctor-cli dataset-doctor --help
+```
+
+After installation:
+
+```bash
+dataset-doctor --help
+```
+
+From a checkout (also works before the first PyPI release or for development):
 
 ```bash
 git clone https://github.com/soheil-norouzi/dataset-doctor.git
 cd dataset-doctor
 uv sync
-```
-
-Run it without installing anything globally:
-
-```bash
 uv run dataset-doctor --help
 ```
 
@@ -403,6 +416,9 @@ uv run dataset-doctor analyze dataset/ --fail-on critical    # exit 1 when somet
 uv run dataset-doctor analyze dataset/ --format json | jq '.quality.counts'
 ```
 
+The JSON document's fields, guarantees and additive compatibility policy are documented in
+[docs/report-schema.md](docs/report-schema.md).
+
 ---
 
 ## Architecture
@@ -463,6 +479,19 @@ data that happens to sit in `test_dataset/`.
 `test_dataset/` is the hand-made demo dataset. It deliberately contains a file that is not a real
 image (`image.png`), so that error handling is visible end to end.
 
+### Releasing
+
+1. Update `CHANGELOG.md` and the version in `pyproject.toml` (the package's `__version__` is checked
+   against it by tests).
+2. Tag the commit as `vX.Y.Z` and push the tag. `.github/workflows/release.yml` verifies that the
+   tag matches the package version, runs tests, checks the build with `twine`, smoke-tests both the
+   wheel and the sdist in clean environments, and publishes through PyPI trusted publishing.
+3. One-time PyPI setup: add a trusted publisher for distribution `dataset-doctor-cli` on this
+   repository with workflow `release.yml` and environment `pypi` (and one for TestPyPI using
+   environment `testpypi` if you want dry runs). No API token is stored.
+4. Before tagging, the workflow can be run manually with `workflow_dispatch` against **TestPyPI**
+   as a dry run. The built artifacts are also uploaded to the workflow run.
+
 ---
 
 ## Status and limitations
@@ -471,7 +500,8 @@ Working today: scanning, four analyzers, seven quality checks, console reporting
 quality findings, self-contained HTML reports, printable PDF reports rendered from that HTML
 (`--format pdf --output report.pdf`), generated Markdown dataset cards (`document`), a CI gate
 (`--fail-on`), `--exclude` scope control, `--profile` domain presets, `--config` threshold overrides,
-`--label-column` class balance, and a linted, tested code base.
+`--label-column` class balance, a documented JSON report contract, and a linted, tested code base
+with a tag-driven trusted-publishing release workflow.
 
 Not implemented yet:
 
@@ -479,7 +509,8 @@ Not implemented yet:
 - Duplicate *files* by content. Finding them needs a byte-level pass over the dataset, and a cheap
   hash (size + first kilobyte) would produce false "duplicate" claims - which this tool refuses to
   make. It needs a streaming pass with a size budget, not a shortcut.
-- A published package on PyPI.
+- The first PyPI upload has not happened yet. Release artifacts are prepared under the distribution
+  name `dataset-doctor-cli` (the PyPI name `dataset-doctor` belongs to an unrelated project).
 
 ---
 

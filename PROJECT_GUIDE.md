@@ -32,13 +32,17 @@ Key contracts:
 dataset-doctor/
 ├── .github/
 │   └── workflows/
-│       └── ci.yml                   # lint, test matrix (3.12/3.13), build + wheel smoke test
+│       ├── ci.yml                   # lint, test matrix (3.12/3.13), build + wheel/sdist smoke test
+│       └── release.yml              # tag-triggered PyPI trusted publishing + TestPyPI dry run
 ├── .gitignore
 ├── .python-version
+├── CHANGELOG.md                     # release history
 ├── CONTRIBUTORS.md                  # project maintainer and contributors
 ├── LICENSE                          # MIT
 ├── README.md
 ├── PROJECT_GUIDE.md                 # this contributor/AI orientation guide
+├── docs/
+│   └── report-schema.md             # JSON report contract and compatibility policy
 ├── pyproject.toml                   # package metadata, dependencies, CLI entry point, dev config
 ├── uv.lock                          # pinned dependency resolution for uv
 ├── src/
@@ -105,11 +109,11 @@ dataset-doctor/
 │   ├── test_image_analyzer.py        # raster image measurements
 │   ├── test_numpy_analyzer.py        # NPY/NPZ array measurements
 │   ├── test_models.py                # core data models
+│   ├── test_package_metadata.py      # version, distribution name and build-backend mapping
 │   ├── test_quality_models.py        # findings and quality report models
 │   ├── test_quality_config.py        # threshold defaults, TOML overrides and rejection
 │   ├── test_quality_profiles.py      # domain presets, validation and config precedence
-│   ├── test_quality_engine.py        # check orchestration and ordering
-│   ├── test_quality_checks_files.py  # file integrity check
+│   ├── test_quality_engine.py        # check orchestration and ordering│   ├── test_quality_checks_files.py  # file integrity check
 │   ├── test_quality_checks_missing_values.py # missingness check
 │   ├── test_quality_checks_duplicates.py      # duplicate row check
 │   ├── test_quality_checks_consistency.py     # image consistency check
@@ -134,7 +138,7 @@ dataset-doctor/
 
 ### Entrypoints and orchestration
 
-- `pyproject.toml` defines Python `>=3.12`, package version `0.1.0`, runtime dependencies (`humanize`, `numpy`, `pandas`, `Pillow`, `rich`, `typer`), development dependencies (`pytest`, `ruff`), and the `dataset-doctor = dataset_doctor.cli:main` console script.
+- `pyproject.toml` defines Python `>=3.12`, package version `0.1.0`, runtime dependencies (`humanize`, `numpy`, `pandas`, `Pillow`, `rich`, `typer`), development dependencies (`pytest`, `ruff`), and the `dataset-doctor = dataset_doctor.cli:main` console script. The PyPI distribution is named `dataset-doctor-cli` because `dataset-doctor` is taken by an unrelated project; `[tool.uv.build-backend]` maps that distribution to the `dataset_doctor` import package (`module-name = "dataset_doctor"`, `module-root = "src"`).
 - `src/dataset_doctor/cli.py` creates the Typer app, exposes `version`, and registers `commands.analyze.analyze` and `commands.document.document`.
 - `src/dataset_doctor/commands/_audit.py` owns the shared scan -> analyze -> evaluate -> build sequence. Keeping it in one place means the audit report and a generated dataset card consume identical measurements. It resolves the profile and threshold file before reading any file, raising `ConfigError` for an unknown profile or invalid threshold file, and lets an unscannable path raise `OSError`; each command decides how to print those.
 - `src/dataset_doctor/commands/analyze.py` owns the user-facing audit options and renders the report. It supports console, JSON, HTML, and PDF; sampling; `--exclude` patterns; `--profile` domain presets; `--config` threshold overrides; `--label-column` class balance; file output; and `--fail-on none|warning|critical`. PDF requires an output path because its content is binary.
@@ -249,12 +253,12 @@ Put derived aggregates in `reports/builder.py`/`reports/model.py`, then update e
 
 ## Current scope and known limitations
 
-The README describes the current working feature set as scanning; CSV/JSON/image/NumPy analysis; seven quality checks; console, JSON, HTML, PDF and generated Markdown dataset-card reporting; a CI severity gate; `--exclude` scope control; `--profile` domain presets; `--config` threshold overrides; and `--label-column` class balance. Not implemented according to the README: additional formats such as Parquet/HDF5/NIfTI/EDF and byte-level duplicate-file detection. The README records the MIT license and the GitHub Actions workflow in `.github/workflows/ci.yml`. PyPI publication has not been prepared yet.
+The README describes the current working feature set as scanning; CSV/JSON/image/NumPy analysis; seven quality checks; console, JSON, HTML, PDF and generated Markdown dataset-card reporting; a CI severity gate; `--exclude` scope control; `--profile` domain presets; `--config` threshold overrides; and `--label-column` class balance. Not implemented according to the README: additional formats such as Parquet/HDF5/NIfTI/EDF and byte-level duplicate-file detection. The README records the MIT license and the GitHub Actions workflows in `.github/workflows/ci.yml` and `release.yml`. Release prep is complete (changelog, JSON contract in `docs/report-schema.md`, distribution name `dataset-doctor-cli`, trusted-publishing workflow, wheel/sdist smoke tests); the first PyPI upload has not happened yet.
 
 ## Documentation drift and review notes
 
 - `uv.lock` is a large generated dependency lockfile; `pyproject.toml` is the source of dependency and tool configuration.
-- The GitHub Actions workflow runs lint, the test matrix, and a build job that smoke-tests the installed wheel; it does not publish anywhere.
+- The GitHub Actions workflow `ci.yml` runs lint, the test matrix, and a build job that smoke-tests both the installed wheel and sdist; it does not publish anywhere. `release.yml` runs on `v*` tags (or manually against TestPyPI) and publishes via PyPI trusted publishing using environments `pypi`/`testpypi`; the PyPI `dataset-doctor-cli` trusted publisher still needs to be configured once on PyPI.
 - `LICENSE` is MIT, declared in `pyproject.toml` as a PEP 639 license expression, and shipped inside both the wheel and the sdist.
 - Sample `test_dataset/image.png` is deliberately invalid while `real_image.png` is the valid image example. This demonstrates per-file failure capture.
 

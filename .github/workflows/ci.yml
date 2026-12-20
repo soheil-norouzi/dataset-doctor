@@ -58,14 +58,20 @@ jobs:
       # Validates the package metadata and the rendered README the way PyPI
       # will, so a broken long_description cannot reach a release.
       - run: uv run --with twine twine check dist/*
-      # Install the built wheel into a clean environment: this catches missing
-      # package data and undeclared dependencies that an editable install hides.
-      - name: Smoke-test the installed wheel
+      # Install the built wheel and the built sdist into clean environments:
+      # this catches missing package data and undeclared dependencies that an
+      # editable install hides, and proves both artifacts are installable.
+      - name: Smoke-test the installed wheel and sdist
         run: |
-          uv venv --python 3.12 /tmp/smoke
-          uv pip install --python /tmp/smoke/bin/python dist/*.whl
-          /tmp/smoke/bin/dataset-doctor version
-          /tmp/smoke/bin/dataset-doctor analyze test_dataset --fail-on none > /dev/null
+          uv venv --python 3.12 /tmp/smoke-wheel
+          uv pip install --python /tmp/smoke-wheel/bin/python dist/*.whl
+          /tmp/smoke-wheel/bin/dataset-doctor version
+          /tmp/smoke-wheel/bin/dataset-doctor analyze test_dataset --fail-on none > /dev/null
+
+          uv venv --python 3.12 /tmp/smoke-sdist
+          uv pip install --python /tmp/smoke-sdist/bin/python dist/*.tar.gz
+          /tmp/smoke-sdist/bin/dataset-doctor version
+          /tmp/smoke-sdist/bin/dataset-doctor analyze test_dataset --fail-on none > /dev/null
       - uses: actions/upload-artifact@v7
         with:
           name: dist
