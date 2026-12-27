@@ -4,7 +4,7 @@ All notable changes to Dataset Doctor are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and releases use
 [Semantic Versioning](https://semver.org/).
 
-## [0.1.0] - 2026-12-21
+## [0.1.0] - 2026-12-28
 
 First public release. Dataset Doctor is a local-first CLI that measures what is
 inside a dataset and reports evidence-backed observations; it does not modify
